@@ -1,0 +1,4 @@
+[submodule "third_party/uvm-snippet"]
+	path = third_party/uvm-snippet
+	url = https://github.com/TBD9rain/UVM-Snippet.git
+	branch = ai-templates
