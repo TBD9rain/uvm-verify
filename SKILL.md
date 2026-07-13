@@ -1,0 +1,135 @@
+---
+name: uvm-platform-skill
+description: >-
+  Scaffold a UVM (Universal Verification Methodology) SystemVerilog verification
+  platform from a curated template library. Use this whenever the user wants to
+  build, set up, generate, or bring up a UVM testbench, verification environment,
+  or any UVM component - agent, driver, monitor, sequencer, sequence, transaction/
+  sequence_item, config, reference model, scoreboard, coverage collector, fault
+  injector, env, test, package, or top testbench module - for a DUT, and also when
+  they ask for a QuestaSim UVM Makefile or simulation do-script. Trigger it even if
+  the user does not say "skill" or "template": phrases like "write a UVM driver for
+  this interface", "set up a testbench for my ALU", "create the UVM env", or
+  "scaffold verification for this RTL" should all use it.
+---
+
+# UVM platform builder
+
+This skill generates UVM SystemVerilog code from an AI-friendly template library
+that lives in the `third_party/uvm-snippet` submodule. It works in two modes:
+
+- **Full platform** - build a complete environment for a DUT (interface, config,
+  transaction, sequencer, driver, monitor, agent, reference model, scoreboard,
+  fault injector, coverage, env, sequence, test, package, top testbench, plus a
+  QuestaSim Makefile / do-scripts and file lists).
+- **Single component** - generate one component on demand.
+
+## Where the templates are
+
+```
+third_party/uvm-snippet/ai-templates/
+├── FORMAT.md        # the template format - read this first, once
+├── manifest.json    # index of every template (id, triggers, category, placeholders)
+└── {systemverilog,tcl,make}/*.md
+```
+
+Always start from `manifest.json` to locate templates by `id`, `triggers`, or
+`category` - do not read every file. Then read the specific `.md` you need.
+
+If `third_party/uvm-snippet/ai-templates/` is missing, the submodule is not
+checked out: run `git submodule update --init --recursive`. If only the `*.md`
+files are missing but the `*.snippets` sources exist, regenerate them with
+`python third_party/uvm-snippet/tools/convert_ultisnips.py`.
+
+## Filling a template
+
+Each template is YAML frontmatter + one fenced code block whose body uses
+`{{PLACEHOLDER}}` markers. The frontmatter `placeholders` list gives each marker
+a default, a choice set, or a derivation rule. To instantiate:
+
+1. Substitute every `{{NAME}}`: use the caller's value, else the `default`, else
+   (for a choice) the first entry. The same `{{NAME}}` may appear many times -
+   keep it consistent.
+2. Resolve the two derived markers: `{{PARAM_SUFFIX}}` is `_param` when the
+   referenced parameter placeholder is non-empty (parameterized class), otherwise
+   empty; `{{PKG_NAME}}` defaults to the package file's base name.
+3. A placeholder given an empty value simply collapses to nothing.
+
+`FORMAT.md` is the authoritative spec - read it once if anything is unclear.
+
+## Mode: single component
+
+1. Find the template in `manifest.json` (match the user's intent to `triggers`/
+   `description`).
+2. Read it; ask the user for the values that matter (class name, transaction
+   type, whether parameterized, any choices) and take defaults for the rest.
+3. Write the filled code to the file/path the user wants. Report the placeholders
+   you set and any the user may still want to customize.
+
+## Mode: full platform
+
+Read `references/platform-layout.md` first - it defines the file set, include
+order, naming convention, the interface the classes assume, and how components
+wire together. Then:
+
+1. **Gather inputs**: DUT module name and port list; clock and reset names;
+   whether the class set is parameterized; which optional pieces are wanted
+   (coverage, reference model + scoreboard, fault injector); single vs integrated
+   env; the class prefix (PascalCase, e.g. `CtrlMgr`) and DUT name (snake_case,
+   e.g. `ctrl_mgr`). Ask concisely; fall back to sensible defaults. Every file's
+   base name equals what it defines (classes PascalCase `<Prefix><Token>`;
+   package/interface/testbench snake_case `<dut>_tb_pkg` / `<dut>_if` / `<dut>_tb`).
+2. **Confirm the two output roots** - `<TB_DIR>` for sources, `<SIM_DIR>` for the
+   build area - and follow the file placement in `platform-layout.md` → "Output
+   layout".
+3. **Build the interface** `<dut>_if` from the `interface` template, replacing
+   its example I/O with the DUT ports. It supplies the `drv_mp`/`mon_mp`/`dut_mp`
+   modports, the `cb` clocking block, `clk`/`rst_n`, and the `clk_cnt` timestamp
+   counter that the driver/monitor/config/testbench rely on (see
+   `platform-layout.md`).
+4. **Fill the class templates** in include order, keeping type and instance names
+   consistent across components (the env must reference the exact class names you
+   declared). Resolve `{{PARAM_SUFFIX}}` from the parameterization choice. For a
+   directed platform, build both agents from the one `agent` template - active
+   `i_agt`, and monitor-only `o_agt` (delete its `sqr`/`drv` declarations,
+   `create()`s, the `is_active = cfg.drv_en;` line, and the active-only
+   `connect_phase` block; do not set `is_active`). Enable optional features by
+   setting the `Config` member defaults (e.g. `scb_en = 1`) - the test/testbench
+   do not. When the scoreboard is enabled, also emit a scoreboard-check test
+   (`<Prefix>ScbTest`) from `test__uvm-test-to-verify-scoreboard`, extending the
+   base test.
+5. **Emit** the `package` (`<dut>_tb_pkg`) - regenerate its `` `include `` list
+   to name your actual `<Prefix>*.sv` files (one class per file, in include
+   order) - and the `testbench` (`<dut>_tb`), wiring the DUT's ports to `tb_if.*`
+   (the template leaves `u_dut()` empty).
+6. **Emit the build flow** into `<SIM_DIR>/`: the `make` Makefile (do **not**
+   emit the `tcl` do-scripts) and `src_filelist.txt` (RTL) + `tb_file_list.txt`
+   (interface → package → testbench). List paths relative to `<SIM_DIR>/`; set
+   `UVM_TEST` to your base test class (`<Prefix>Test`) and `QUESTA_HOME` to the
+   target QuestaSim install.
+7. **Summarize** what was generated and the customization points left as TODOs
+   (DUT-specific interface signals, transaction fields, driver `drive_req`,
+   monitor sampling, coverage bins, reference-model behavior).
+
+### Pitfalls (details in `platform-layout.md` → "Gotchas")
+
+- The single `env` declares `cov`/`mdl`/`scb`/`fi` handles unconditionally, so
+  those class files must **exist to compile** even when disabled by config flags -
+  generate disabled ones as stubs. "Scaling down" means config flags + stubs, not
+  omitting files; to truly drop a component, hand-edit the env.
+- A directed platform builds **two** agents/transactions/monitors from the single
+  `agent`/`transaction`/`monitor` templates (active `i_agt`; monitor-only `o_agt`
+  with `sqr`/`drv` removed, no `is_active`).
+- Monitor payload sampling and the DUT port wiring are manual; `ref_latency`
+  drives both the latency check and the expected-FIFO depth (default `0`).
+- The driver's `drive_req` and the monitor's `sample_txn` bodies are reference
+  stubs - prepend a "reference only, review manually" comment to each.
+
+## Verification
+
+The generated Makefile targets QuestaSim. When a simulator is available, verify
+by compiling: `make all` (or `make init compile optimize` to stop before run),
+overriding `UVM_TEST=<name>` as needed. Fix any compile errors in the generated
+files before handing off. If no simulator is available, at least re-read the
+generated package/testbench to confirm names, include order, and interface
+modport usage are internally consistent.
