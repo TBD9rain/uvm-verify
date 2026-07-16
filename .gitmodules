@@ -1,4 +1,4 @@
 [submodule "third_party/uvm-snippet"]
 	path = third_party/uvm-snippet
-	url = git@github.com:TBD9rain/UVM-Snippet.git
+	url = git@github.com:TBD9rain/uvm-snippet.git
 	branch = main
