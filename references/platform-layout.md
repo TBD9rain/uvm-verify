@@ -1,7 +1,7 @@
 # UVM platform layout
 
 This reference describes how the individual templates in
-`third_party/uvm-snippet/ai-templates/` fit together into one coherent UVM
+`third_party/uvm-snippet/ai-skill/templates/` fit together into one coherent UVM
 verification platform: the file set, the naming convention, the interface the
 class templates assume, and how the components are wired. Read it before
 generating a **full platform**; for a single component you usually only need the
@@ -9,8 +9,8 @@ one template plus this file's naming notes.
 
 ## Canonical file set and include order
 
-`package.snippets` (template `package`) fixes the platform's file set and the
-order in which the class files are compiled/included:
+`ultisnips/systemverilog/package.snippets` (template `package`) fixes the
+platform's file set and the order in which the class files are compiled/included:
 
 ```
 Config.sv   Txn.sv   Sqr.sv   Drv.sv   Mon.sv   Agt.sv
@@ -150,7 +150,7 @@ Rules:
 
 Several classes reference a virtual interface named by `Config.vif` (default
 type `dut_if`). Use the `interface` template
-(`ai-templates/systemverilog/interface.md`) and adapt it to the DUT's ports. The
+(`ai-skill/templates/systemverilog/interface.md`) and adapt it to the DUT's ports. The
 stock template already provides the contract the other components rely on:
 
 - **Signals**: `clk`, `rst_n` inputs, a free-running `clk_cnt` timestamp counter,

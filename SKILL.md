@@ -27,7 +27,7 @@ that lives in the `third_party/uvm-snippet` submodule. It works in two modes:
 ## Where the templates are
 
 ```
-third_party/uvm-snippet/ai-templates/
+third_party/uvm-snippet/ai-skill/templates/
 ├── FORMAT.md        # the template format - read this first, once
 ├── manifest.json    # index of every template (id, triggers, category, placeholders)
 └── {systemverilog,tcl,make}/*.md
@@ -36,10 +36,11 @@ third_party/uvm-snippet/ai-templates/
 Always start from `manifest.json` to locate templates by `id`, `triggers`, or
 `category` - do not read every file. Then read the specific `.md` you need.
 
-If `third_party/uvm-snippet/ai-templates/` is missing, the submodule is not
+If `third_party/uvm-snippet/ai-skill/templates/` is missing, the submodule is not
 checked out: run `git submodule update --init --recursive`. If only the `*.md`
-files are missing but the `*.snippets` sources exist, regenerate them with
-`python third_party/uvm-snippet/tools/convert_ultisnips.py`.
+files are missing but the `*.snippets` sources exist (under
+`third_party/uvm-snippet/ultisnips/`), regenerate them with
+`python third_party/uvm-snippet/ai-skill/script/convert_ultisnips.py`.
 
 ## Filling a template
 
