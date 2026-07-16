@@ -1,5 +1,5 @@
 ---
-name: uvm-platform-skill
+name: uvm-skill
 description: >-
   Scaffold a UVM (Universal Verification Methodology) SystemVerilog verification
   platform from a curated template library. Use this whenever the user wants to

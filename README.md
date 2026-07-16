@@ -1,6 +1,6 @@
-# uvm-platform-skill
+# uvm-skill
 
-A [Claude Code](https://claude.com/claude-code) skill that automatically scaffolds a **UVM verification platform** (testbench) from a curated, AI-friendly template library.
+A [Claude Code](https://claude.com/claude-code) skill (`uvm-skill`) that automatically scaffolds a **UVM verification platform** (testbench) from a curated, AI-friendly template library.
 
 ## What it does
 
@@ -24,7 +24,7 @@ alongside it under `ultisnips/`.
 ## Repository layout
 
 ```
-uvm-platform-skill/
+uvm-skill/
 ├── SKILL.md                    # skill entry point
 ├── README.md
 ├── .gitmodules                 # third_party/uvm-snippet @ branch main
@@ -50,7 +50,7 @@ uvm-platform-skill/
 This repository uses a submodule, so clone recursively:
 
 ```sh
-git clone --recurse-submodules https://github.com/TBD9rain/uvm-platform-skill.git
+git clone --recurse-submodules https://github.com/TBD9rain/uvm-skill.git
 ```
 
 Or, after a plain clone:
