@@ -24,6 +24,30 @@ that lives in the `third_party/uvm-snippet` submodule. It works in two modes:
   QuestaSim Makefile / do-scripts and file lists).
 - **Single component** - generate one component on demand.
 
+## A complete reference platform to imitate
+
+A fully worked platform built from these templates lives in the
+`third_party/digital-verify` submodule, at
+`third_party/digital-verify/example/video`. It verifies a video-stream DUT and
+is the best concrete illustration of a "full platform" — read it before or
+alongside building one, and imitate its structure rather than inventing your own.
+
+- Its `example/video/README.md` explains the architecture, the shared
+  interface/config, per-domain component sets, config-driven feature enables, and
+  the naming/`include`-order conventions — the same conventions
+  `references/platform-layout.md` specifies, shown in practice.
+- It goes one step beyond the minimal single-agent layout: the DUT is split into
+  **two independent verification domains** (`FrameData` for pixel content/latency
+  and `FrameRowCtrl` for row/sync timing), each a self-contained component set
+  under `tb/class/<Domain>/`, all sharing one `video_if` and one `VideoConfig`.
+  Use it as the model when a DUT needs more than one domain.
+- Its `example/video/sim/` uses the `make` Makefile and file lists that this skill
+  emits, so it also demonstrates the expected build area.
+
+When the user's request resembles part of this example (a domain, a component, or
+the whole platform), prefer reading the matching file there for a filled-in,
+compiling reference over reasoning from the template alone.
+
 ## Where the templates are
 
 ```

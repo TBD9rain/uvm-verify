@@ -2,3 +2,7 @@
 	path = third_party/uvm-snippet
 	url = git@github.com:TBD9rain/uvm-snippet.git
 	branch = main
+[submodule "third_party/digital-verify"]
+	path = third_party/digital-verify
+	url = git@github.com:TBD9rain/digital-verify.git
+	branch = main

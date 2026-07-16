@@ -9,6 +9,15 @@ When triggered, the skill assembles UVM SystemVerilog code from templates:
 - **Full platform mode** — from a DUT name, its interface signals/parameters, and the desired component set, generate a complete UVM environment (interface, config, transaction, sequencer, driver, monitor, agent, reference model, scoreboard, fault injector, coverage, env, sequence, test, package, testbench) plus a QuestaSim `Makefile`, TCL flow, and file lists.
 - **Single component mode** — generate one component on demand from its template.
 
+## Worked example
+
+A complete platform built from these templates is included as a second submodule,
+[`TBD9rain/digital-verify`](https://github.com/TBD9rain/digital-verify), under `third_party/digital-verify`.
+Its `example/video` is a full UVM verification platform for a video-stream DUT — a concrete, compiling
+reference that mirrors the naming and `include`-order conventions in `references/platform-layout.md`, and
+that splits the DUT into two independent verification domains (pixel data and row/sync timing). The skill
+points to it as the example to imitate when building a full platform.
+
 ## Template source
 
 Templates are derived from the [UltiSnips](https://github.com/SirVer/ultisnips) snippet library
@@ -27,22 +36,28 @@ alongside it under `ultisnips/`.
 uvm-skill/
 ├── SKILL.md                    # skill entry point
 ├── README.md
-├── .gitmodules                 # third_party/uvm-snippet @ branch main
+├── .gitmodules                 # two submodules, both @ branch main
 ├── references/
 │   └── platform-layout.md      # UVM naming convention + package include order
 └── third_party/
-    └── uvm-snippet/            # submodule (TBD9rain/UVM-Snippet)
-        ├── ultisnips/          # original UltiSnips sources
-        │   ├── systemverilog/*.snippets
-        │   ├── tcl/*.snippets
-        │   └── make.snippets
-        └── ai-skill/           # AI-friendly form of the same library
-            ├── script/
-            │   └── convert_ultisnips.py
-            └── templates/      # generated AI-friendly templates
-                ├── FORMAT.md
-                ├── manifest.json
-                └── {systemverilog,tcl,make}/*.md
+    ├── uvm-snippet/            # submodule (TBD9rain/uvm-snippet) — template library
+    │   ├── ultisnips/          # original UltiSnips sources
+    │   │   ├── systemverilog/*.snippets
+    │   │   ├── tcl/*.snippets
+    │   │   └── make.snippets
+    │   └── ai-skill/           # AI-friendly form of the same library
+    │       ├── script/
+    │       │   └── convert_ultisnips.py
+    │       └── templates/      # generated AI-friendly templates
+    │           ├── FORMAT.md
+    │           ├── manifest.json
+    │           └── {systemverilog,tcl,make}/*.md
+    └── digital-verify/         # submodule (TBD9rain/digital-verify) — worked example
+        └── example/
+            └── video/          # full UVM platform for a video-stream DUT
+                ├── src/        # DUT
+                ├── tb/         # interface, top module, class/ component sets
+                └── sim/        # Makefile + file lists (this skill's build flow)
 ```
 
 ## Cloning
