@@ -24,6 +24,13 @@ that lives in the `third_party/uvm-snippet` submodule. It works in two modes:
   QuestaSim Makefile / do-scripts and file lists).
 - **Single component** - generate one component on demand.
 
+Both modes are governed by `references/coding-conventions.md` - the code rules
+for everything this skill writes (member access, 4-state comparison,
+transaction `do_*` methods, scoreboard comparison, sequencer form, the `i` / `o`
+direction prefix). Read it before emitting SystemVerilog in either mode; the
+rules override a stock template's own habits, so a filled template gets adapted
+to them rather than copied verbatim.
+
 ## A complete reference platform to imitate
 
 A fully worked platform built from these templates lives in the
@@ -47,6 +54,13 @@ alongside building one, and imitate its structure rather than inventing your own
 When the user's request resembles part of this example (a domain, a component, or
 the whole platform), prefer reading the matching file there for a filled-in,
 compiling reference over reasoning from the template alone.
+
+**Conventions outrank the example.** It predates the current rules and has not
+been updated: it shares one `video_if` across its two clock domains, names its
+env handles `i_agt` / `o_agt`, and defines a separate sequencer class. Where it
+disagrees with `references/coding-conventions.md` or
+`references/platform-layout.md`, follow the references and treat the example as
+an illustration of structure only.
 
 ## Where the templates are
 
@@ -88,53 +102,87 @@ a default, a choice set, or a derivation rule. To instantiate:
    `description`).
 2. Read it; ask the user for the values that matter (class name, transaction
    type, whether parameterized, any choices) and take defaults for the rest.
+   Apply `references/coding-conventions.md`: no `protected`/`local`, `===`/`!==`
+   for 4-state values, `do_*` methods instead of a `` `uvm_field_* `` registry
+   in a transaction, `exp.compare(obs)` in a scoreboard, and a sequencer as a
+   typedef unless it must carry handles.
 3. Write the filled code to the file/path the user wants. Report the placeholders
    you set and any the user may still want to customize.
 
 ## Mode: full platform
 
-Read `references/platform-layout.md` first - it defines the file set, include
-order, naming convention, the interface the classes assume, and how components
-wire together. Then:
+Read `references/platform-layout.md` and `references/coding-conventions.md`
+first - the former defines the file set, include order, clock-domain
+partitioning, naming convention, the interface the classes assume, and how
+components wire together; the latter defines how the code inside them must be
+written. Then:
 
-1. **Gather inputs**: DUT module name and port list; clock and reset names;
-   whether the class set is parameterized; which optional pieces are wanted
-   (coverage, reference model + scoreboard, fault injector); single vs integrated
-   env; the class prefix (PascalCase, e.g. `CtrlMgr`) and DUT name (snake_case,
-   e.g. `ctrl_mgr`). Ask concisely; fall back to sensible defaults. Every file's
+1. **Gather inputs**: DUT module name and port list; **the clock domains, and
+   which ports belong to each**; clock and reset names per domain; whether the
+   class set is parameterized; which optional pieces are wanted (coverage,
+   reference model + scoreboard, fault injector); single vs integrated env; the
+   class prefix (PascalCase, e.g. `CtrlMgr`) and DUT name (snake_case, e.g.
+   `ctrl_mgr`). Ask concisely; fall back to sensible defaults. The clock domain
+   is the primary partitioning boundary - one interface, one driver and one
+   monitor per domain, each domain's component set in
+   `<TB_DIR>/class/<Domain>/` with the domain in the class prefix. Every file's
    base name equals what it defines (classes PascalCase `<Prefix><Token>`;
-   package/interface/testbench snake_case `<dut>_tb_pkg` / `<dut>_if` / `<dut>_tb`).
+   package/interface/testbench snake_case `<dut>_tb_pkg` /
+   `<dut>_<domain>_if` / `<dut>_tb`).
 2. **Confirm the two output roots** - `<TB_DIR>` for sources, `<SIM_DIR>` for the
    build area - and follow the file placement in `platform-layout.md` → "Output
    layout".
-3. **Build the interface** `<dut>_if` from the `interface` template, replacing
-   its example I/O with the DUT ports. It supplies the `drv_mp`/`mon_mp`/`dut_mp`
-   modports, the `cb` clocking block, `clk`/`rst_n`, and the `clk_cnt` timestamp
-   counter that the driver/monitor/config/testbench rely on (see
-   `platform-layout.md`).
+3. **Build one interface per clock domain** - `<dut>_<domain>_if` (or plain
+   `<dut>_if` when there is only one) from the `interface` template, replacing
+   its example I/O with that domain's DUT ports. Each supplies the
+   `drv_mp`/`mon_mp`/`dut_mp` modports, the `cb` clocking block, `clk`/`rst_n`,
+   and the `clk_cnt` timestamp counter that the driver/monitor/config/testbench
+   rely on (see `platform-layout.md`). `Config` then carries one virtual handle
+   per domain, and `uvm_config_db` keys carry the domain name. Add
+   `<dut>_tb_defines.svh` only for a value that must be visible in both module
+   and class scope - everything else is a package `parameter`/`typedef`.
 4. **Fill the class templates** in include order, keeping type and instance names
    consistent across components (the env must reference the exact class names you
    declared). Resolve `{{PARAM_SUFFIX}}` from the parameterization choice. For a
    directed platform, build both agents from the one `agent` template - active
-   `i_agt`, and monitor-only `o_agt` (delete its `sqr`/`drv` declarations,
+   `iagt`, and monitor-only `oagt` (delete its `sqr`/`drv` declarations,
    `create()`s, the `is_active = cfg.drv_en;` line, and the active-only
    `connect_phase` block; do not set `is_active`). Enable optional features by
    setting the `Config` member defaults (e.g. `scb_en = 1`) - the test/testbench
    do not. When the scoreboard is enabled, also emit a scoreboard-check test
    (`<Prefix>ScbTest`) from `test__uvm-test-to-verify-scoreboard`, extending the
-   base test.
+   base test. While filling them, apply
+   `references/coding-conventions.md`:
+   - the **transaction** gets `do_copy`/`do_compare`/`convert2string`/`do_print`
+     from the `transaction__reload-*` templates, and its `` `uvm_field_* ``
+     registry is deleted - never both;
+   - the **scoreboard** checks values with `exp.compare(obs)`, never field by
+     field;
+   - the **sequencer** is `sequencer__uvm-sequencer-type-specialization` (a
+     typedef in the package, no file), and only a sequencer carrying handles
+     uses `sequencer__uvm-sequencer-extended-class`;
+   - class members stay public - no `protected`/`local`;
+   - 4-state values are compared with `===`/`!==`, including in the bodies you
+     write by hand.
+   Group tests and sequences into `class/Test/<Function>/` and
+   `class/Seq/<Function>/` once there are three or more of them; keep `class/`
+   flat below that.
 5. **Emit** the `package` (`<dut>_tb_pkg`) - regenerate its `` `include `` list
    to name your actual `<Prefix>*.sv` files (one class per file, in include
-   order) - and the `testbench` (`<dut>_tb`), wiring the DUT's ports to `tb_if.*`
-   (the template leaves `u_dut()` empty).
+   order, each with its sub-directory path relative to the package file), and
+   keep the `<Prefix>Sqr` typedef the template declares after the transaction
+   include - and the `testbench` (`<dut>_tb`), wiring the DUT's ports to each
+   domain's `tb_if.*` (the template leaves `u_dut()` empty).
 6. **Emit the build flow** into `<SIM_DIR>/`: the `make` Makefile (do **not**
    emit the `tcl` do-scripts) and `src_filelist.txt` (RTL) + `tb_file_list.txt`
-   (interface → package → testbench). List paths relative to `<SIM_DIR>/`; set
+   (defines, when present → every interface → package → testbench). List paths
+   relative to `<SIM_DIR>/`; set
    `UVM_TEST` to your base test class (`<Prefix>Test`) and `QUESTA_HOME` to the
    target QuestaSim install.
 7. **Summarize** what was generated and the customization points left as TODOs
-   (DUT-specific interface signals, transaction fields, driver `drive_req`,
-   monitor sampling, coverage bins, reference-model behavior).
+   (DUT-specific interface signals, transaction fields and their `do_*` bodies,
+   driver `drive_req`, monitor sampling, coverage bins, reference-model
+   behavior, and any cross-domain latency reference).
 
 ### Pitfalls (details in `platform-layout.md` → "Gotchas")
 
@@ -143,8 +191,14 @@ wire together. Then:
   generate disabled ones as stubs. "Scaling down" means config flags + stubs, not
   omitting files; to truly drop a component, hand-edit the env.
 - A directed platform builds **two** agents/transactions/monitors from the single
-  `agent`/`transaction`/`monitor` templates (active `i_agt`; monitor-only `o_agt`
-  with `sqr`/`drv` removed, no `is_active`).
+  `agent`/`transaction`/`monitor` templates (active `iagt`; monitor-only `oagt`
+  with `sqr`/`drv` removed, no `is_active`). With several clock domains, that
+  pair is per domain.
+- The stock `transaction` template ships a `` `uvm_field_* `` registry; it must
+  be **replaced** by the `do_*` methods, not supplemented (they
+  double-implement copy/compare/print).
+- `clk_cnt` is per clock domain, so a latency check across domains needs a
+  stated reference domain - or drop `latency_check` and keep the value check.
 - Monitor payload sampling and the DUT port wiring are manual; `ref_latency`
   drives both the latency check and the expected-FIFO depth (default `0`).
 - The driver's `drive_req` and the monitor's `sample_txn` bodies are reference

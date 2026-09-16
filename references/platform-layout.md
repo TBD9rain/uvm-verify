@@ -7,41 +7,82 @@ class templates assume, and how the components are wired. Read it before
 generating a **full platform**; for a single component you usually only need the
 one template plus this file's naming notes.
 
+Code-level rules — member access, 4-state comparison, transaction `do_*`
+methods, scoreboard comparison, sequencer form, the `i` / `o` direction prefix —
+live in `coding-conventions.md`. Read both: this file says what to emit, that
+one says how the contents must be written.
+
 ## Canonical file set and include order
 
 `ultisnips/systemverilog/package.snippets` (template `package`) fixes the
 platform's file set and the order in which the class files are compiled/included:
 
 ```
-Config.sv   Txn.sv   Sqr.sv   Drv.sv   Mon.sv   Agt.sv
+Config.sv   Txn.sv   Drv.sv   Mon.sv   Agt.sv
 RefMdl.sv   Scb.sv   ScbFI.sv Cov.sv   Env.sv   Seq.sv   Test.sv
 ```
+
+There is **no `Sqr.sv`**: the sequencer is a typedef the package declares itself,
+immediately after `` `include "Txn.sv" `` (see `coding-conventions.md` →
+"Sequencer: type specialization by default").
 
 The names above (`Config.sv`, `Txn.sv`, …) are the **canonical role tokens** from
 the stock `package` snippet. Emitted files carry the DUT prefix
 (`<Prefix>Config.sv`, …) and the package regenerates its `` `include `` list to
 match (see Naming convention). Around these classes sit three more files: the
 package (`<dut>_tb_pkg`, template `package`), the top module (`<dut>_tb`,
-template `testbench`), and the DUT interface (`<dut>_if`, template `interface`)
-shared by config/driver/monitor/testbench.
+template `testbench`), and the DUT interface (`<dut>_if`, or
+`<dut>_<domain>_if` once there is more than one clock domain, template
+`interface`) shared by config/driver/monitor/testbench.
 
 ## Component catalog
 
 | Canonical file | Template `id` | Default class | UVM base | Instance | Role |
 |----------------|---------------|---------------|----------|----------|------|
-| `Config.sv`  | `config` | `Config` | `uvm_object` | `cfg` | Holds the virtual interface handle `vif` and the run-time enables (`drv_en`, `scb_en`, `fault_inject_en`, `cov_en`, `ref_latency`). Distributed via `uvm_config_db`. |
-| `Txn.sv`     | `transaction__uvm-transaction` (+ `transaction__reload-do-*` helpers) | `Txn` | `uvm_sequence_item` | — | Transaction item; add fields plus `do_copy`/`do_compare`/`convert2string`/`do_print`. |
-| `Sqr.sv`     | `sequencer__uvm-sequencer-type-specialization` (default) / `sequencer__uvm-sequencer-extended-class` | `Sequencer` | `uvm_sequencer #(Txn)` | `sqr` | Lives inside the agent. A typedef needs no file of its own; the extended class does. |
+| `Config.sv`  | `config` | `Config` | `uvm_object` | `cfg` | Holds one virtual interface handle per clock domain and the run-time enables (`drv_en`, `scb_en`, `fault_inject_en`, `cov_en`, `ref_latency`). Distributed via `uvm_config_db`. |
+| `Txn.sv`     | `transaction__uvm-transaction` body + the four `transaction__reload-*` helpers | `Txn` | `uvm_sequence_item` | — | Transaction item: fields plus `do_copy`/`do_compare`/`convert2string`/`do_print`. No `` `uvm_field_* `` registry. |
+| *(no file)*  | `sequencer__uvm-sequencer-type-specialization` (default) / `sequencer__uvm-sequencer-extended-class` | `Sqr` | `uvm_sequencer #(Txn)` | `sqr` | Lives inside the agent. The default typedef is declared in the package; only the extended class (a sequencer carrying handles) gets a `<Prefix>Sqr.sv`. |
 | `Drv.sv`     | `driver` | `Driver` | `uvm_driver #(Txn)` | `drv` | Drives via the `drv_mp` modport; waits on `vif.cb`, `vif.rst_n`. |
 | `Mon.sv`     | `monitor` | `Monitor` | `uvm_monitor` | `mon` | Samples via the `mon_mp` modport; publishes on `ap`. Uses `vif.clk`, `vif.clk_cnt`. |
-| `Agt.sv`     | `agent` | `Agent` | `uvm_agent` | `i_agt`/`o_agt` | Wraps `sqr`+`drv`+`mon`+`ap`; active/passive from `cfg.drv_en`. |
+| `Agt.sv`     | `agent` | `Agent` | `uvm_agent` | `iagt`/`oagt` | Wraps `sqr`+`drv`+`mon`+`ap`; active/passive from `cfg.drv_en`. |
 | `RefMdl.sv`  | `model` | `Model` | `uvm_component` | `mdl` | Reference model; `imon_getp` in, `scb_putp` out. |
-| `Scb.sv`     | `scoreboard` | `Scoreboard` | `uvm_scoreboard` | `scb` | Value + latency check; ports `imon_getp`, `omon_getp`, `mdl_getp`. |
+| `Scb.sv`     | `scoreboard` | `Scoreboard` | `uvm_scoreboard` | `scb` | Value check via `exp.compare(obs)` + latency check; ports `imon_getp`, `omon_getp`, `mdl_getp`. |
 | `ScbFI.sv`   | `faultinjector` | `FaultInjector` | `uvm_component` | `fi` | Optional fault injection between output monitor and scoreboard; `imp` in, `ap` out. |
 | `Cov.sv`     | `coverage` | `CoverageCollector` | `uvm_component` | `cov` | Functional coverage; `imon_getp` in. |
 | `Env.sv`     | `environment__uvm-environment` (single) / `environment__uvm-integrated-environment` (nested) | `Environment` | `uvm_env` | `env` | Instantiates agents/model/scoreboard/coverage/fault-injector and the connecting FIFOs. |
 | `Seq.sv`     | `sequence__uvm-sequence` (+ `sequence__uvm-virtual-sequence`) | `Sequence` | `uvm_sequence #(Txn)` | `seq` | Stimulus; `p_sequencer` bound. |
-| `Test.sv`    | `test__uvm-test` (+ `test__uvm-test-to-extend`, `test__uvm-test-to-verify-scoreboard`) | `Test` | `uvm_test` | — | Builds `env`, distributes `cfg`, starts `Seq` on `env.i_agt.sqr`. |
+| `Test.sv`    | `test__uvm-test` (+ `test__uvm-test-to-extend`, `test__uvm-test-to-verify-scoreboard`) | `Test` | `uvm_test` | — | Builds `env`, distributes `cfg`, starts `Seq` on `env.iagt.sqr`. |
+
+## Clock-domain partitioning
+
+**The clock domain is the primary partitioning boundary.** A DUT whose ports
+span several clocks is verified as one domain per clock, not as one big agent
+set:
+
+- **One interface per clock domain**, named `<dut>_<domain>_if.sv` (e.g.
+  `video_frame_data_if.sv`). Each carries its own `clk`, `rst_n`, `cb` clocking
+  block, `clk_cnt` counter and modports. A single-clock DUT keeps the plain
+  `<dut>_if.sv` name.
+- **One driver and one monitor per domain.** A driver or monitor never samples
+  or drives across two clocks; crossing happens inside the DUT, or in the
+  reference model, never in a component's `@` waits.
+- **Component sets live in per-domain sub directories** `<TB_DIR>/class/<Domain>/`
+  and carry the domain in the class prefix (`<Prefix><Domain>Drv`, …). The
+  package `` `include ``s them by path (see "Output layout").
+- **`Config` holds one virtual interface handle per domain** (`vif_<domain>`),
+  or one `Config` object per domain when the enables differ per domain too.
+- **`uvm_config_db` keys carry the domain name** — `set(this, "<domain>_env",
+  "cfg_<domain>", …)`. Without that, two domains setting the same key silently
+  overwrite each other.
+- **The `iagt` / `oagt` / `imon` / `omon` handles take no domain prefix.** They
+  are unique inside their own env subtree; the domain is already in the class
+  name and the directory (`coding-conventions.md` → "Naming").
+- **`clk_cnt` is per domain, so latency is only meaningful within a domain.**
+  The counters are not co-sourced and do not tick at the same rate. A
+  scoreboard that checks latency across domains must state which domain's
+  `clk_cnt` is the reference and convert the other side, or drop
+  `latency_check` and keep the value check only. Say which, explicitly, in the
+  generated scoreboard.
 
 ## Naming convention
 
@@ -54,17 +95,25 @@ Two casing styles, by scope:
 - **Classes** — PascalCase: a user-chosen DUT prefix + the canonical role token
   (`Config`, `Txn`, `Sqr`, `Drv`, `Mon`, `Agt`, `RefMdl`, `Scb`, `ScbFI`, `Cov`,
   `Env`, `Seq`, `Test`). E.g. prefix `CtrlMgr` → class `CtrlMgrMon` in file
-  `CtrlMgrMon.sv`. Set the template class-name placeholders to these (overriding
+  `CtrlMgrMon.sv`. `<Prefix>Sqr` is the exception: as a typedef it has no file
+  (see the include-order note above). With several clock domains the domain goes
+  into the prefix too (`<Prefix><Domain>Mon`), never into the `iagt` / `imon`
+  handle names. Set the template class-name placeholders to these (overriding
   the templates' long defaults such as `Monitor` / `CoverageCollector`), and make
-  every cross-reference (e.g. the type the env instantiates for `i_agt`) use the
+  every cross-reference (e.g. the type the env instantiates for `iagt`) use the
   exact same name.
-- **Package / interface / testbench** — snake_case: the `<dut>_` prefix + suffix
-  `_tb_pkg` / `_if` / `_tb`. E.g. DUT `ctrl_mgr` → `ctrl_mgr_tb_pkg`,
-  `ctrl_mgr_if`, `ctrl_mgr_tb` in the matching `.sv` files.
+- **Package / interface / testbench / defines** — snake_case: the `<dut>_`
+  prefix + suffix `_tb_pkg` / `_if` / `_tb` / `_tb_defines`. E.g. DUT
+  `ctrl_mgr` → `ctrl_mgr_tb_pkg`, `ctrl_mgr_if`, `ctrl_mgr_tb` in the matching
+  `.sv` files, and `ctrl_mgr_tb_defines.svh` when a cross-scope macro is
+  needed. Per clock domain, the interface becomes
+  `<dut>_<domain>_if` (e.g. `ctrl_mgr_apb_if`).
 
 Because the class file names now carry the prefix, the `package` template's
 `` `include `` block (fixed text; only `{{PKG_NAME}}` is substituted) **must be
-regenerated** to list your actual class file names, in include order.
+regenerated** to list your actual class file names — with their sub-directory
+paths, relative to the package file — in include order. The `<Prefix>Sqr`
+typedef the template declares after the transaction include stays.
 
 The rule applies to files that define a class/package/interface/module; a
 method-only snippet (e.g. the `transaction__reload-*` helpers) is inserted into
@@ -73,12 +122,15 @@ the relevant class file, not given a file of its own.
 ### Input vs output path (single agent template used twice)
 
 A directed platform distinguishes an **input** path and an **output** path: the
-env holds `i_agt` (drives + monitors DUT inputs) and `o_agt` (monitors DUT
-outputs), with transaction types `<Prefix>InTxn` / `<Prefix>OutTxn`. There is
-only **one** `agent` template, so build both from it:
+env holds `iagt` (drives + monitors DUT inputs) and `oagt` (monitors DUT
+outputs), with transaction types `<Prefix>InTxn` / `<Prefix>OutTxn`. The leading
+`i` / `o` is relative to the **DUT port direction**, and carries no underscore —
+it is spelled like the `imon_getp` / `omon_getp` ports the components already
+use (`coding-conventions.md` → "Naming"). There is only **one** `agent`
+template, so build both from it:
 
-- `i_agt` is **active** (`cfg.drv_en = UVM_ACTIVE`) — keeps `sqr`+`drv`+`mon`.
-- `o_agt` is **monitor-only** — in it, **delete** the `sqr`/`drv` declarations,
+- `iagt` is **active** (`cfg.drv_en = UVM_ACTIVE`) — keeps `sqr`+`drv`+`mon`.
+- `oagt` is **monitor-only** — in it, **delete** the `sqr`/`drv` declarations,
   their `create()` calls, the `is_active = cfg.drv_en;` assignment, and the
   active-only `connect_phase` block (`drv.seq_item_port.connect(...)`). Do **not**
   add `is_active = UVM_PASSIVE`; the output agent simply has no sequencer/driver
@@ -100,6 +152,23 @@ so that injecting faults is expected to raise scoreboard errors (0 errors = the
 scoreboard failed to catch them). This confirms the scoreboard actually detects
 mismatches, so the fault injector must be functional for that test.
 
+### Grouping tests and sequences by verification function
+
+Once a platform grows past a handful of tests, `class/` stops being readable:
+
+- **Below three test classes, keep `class/` flat.** Do not build a directory
+  tree for one base test and one scoreboard check.
+- **At three or more, group them**: `<TB_DIR>/class/Test/<Function>/` with one
+  sub directory per verification function (e.g. `Test/Reset/`,
+  `Test/Throughput/`). Apply the same to sequences — `class/Seq/<Function>/` —
+  since sequences usually outgrow tests.
+- **Include paths are relative to the package file**, so a grouped file is
+  `` `include "Test/Reset/<Prefix>ResetTest.sv" ``. The include list is plain
+  text and takes a path without any other change; get the relative prefix right
+  or the platform does not compile.
+- File base names still equal the class they define, and the grouping directory
+  is **not** part of the class name.
+
 ## Output layout
 
 Generated files use two **user-specified** roots: `<TB_DIR>` for testbench
@@ -109,21 +178,46 @@ the user for both.
 `<Prefix>` is the PascalCase class prefix (e.g. `CtrlMgr`); `<dut>` is the
 snake_case DUT name (e.g. `ctrl_mgr`). Every file base name equals what it defines.
 
+Single clock domain, few tests — the flat form:
+
 ```
 <TB_DIR>/                          # testbench sources
 ├── class/                         # everything the package `include`s
-│   ├── <dut>_tb_pkg.sv            # the package; `include`s the class files below
+│   ├── <dut>_tb_pkg.sv            # the package; `include`s the files below,
+│   │                              #   and declares the <Prefix>Sqr typedef
 │   ├── <Prefix>Config.sv  <Prefix>Txn.sv     # split In/OutTxn if directed
-│   ├── <Prefix>Sqr.sv  <Prefix>Drv.sv  <Prefix>Mon.sv  <Prefix>Agt.sv
+│   ├── <Prefix>Drv.sv  <Prefix>Mon.sv  <Prefix>Agt.sv
 │   ├── <Prefix>RefMdl.sv  <Prefix>Scb.sv  <Prefix>ScbFI.sv  <Prefix>Cov.sv
 │   ├── <Prefix>Env.sv  <Prefix>Seq.sv  <Prefix>Test.sv
 │   └── <Prefix>ScbTest.sv         # scoreboard-check test, when scb enabled
+├── <dut>_tb_defines.svh           # only if cross-scope macros are needed
 ├── <dut>_if.sv                    # interface (module scope, not in the package)
 └── <dut>_tb.sv                    # top module; imports <dut>_tb_pkg
 <SIM_DIR>/                         # also the working directory for `make`
 ├── src_filelist.txt               # RTL sources
-├── tb_file_list.txt               # interface -> package -> testbench, in this order
+├── tb_file_list.txt               # defines -> interfaces -> package -> testbench
 └── Makefile                       # no tcl do-scripts are emitted
+```
+
+Several clock domains and/or three or more tests — per-domain component sets and
+grouped tests/sequences:
+
+```
+<TB_DIR>/
+├── class/
+│   ├── <dut>_tb_pkg.sv            # `include`s every path below, in order
+│   ├── <Prefix>Config.sv          # one vif handle per domain
+│   ├── <Domain>/                  # one directory per clock domain
+│   │   ├── <Prefix><Domain>Txn.sv  (or In/OutTxn)
+│   │   ├── <Prefix><Domain>Drv.sv  <Prefix><Domain>Mon.sv
+│   │   ├── <Prefix><Domain>Agt.sv  <Prefix><Domain>RefMdl.sv
+│   │   ├── <Prefix><Domain>Scb.sv  <Prefix><Domain>ScbFI.sv
+│   │   └── <Prefix><Domain>Cov.sv  <Prefix><Domain>Env.sv
+│   ├── <Prefix>Env.sv             # integrated env nesting the domain envs
+│   ├── Seq/<Function>/<Prefix>*Seq.sv
+│   └── Test/<Function>/<Prefix>*Test.sv
+├── <dut>_<domain>_if.sv           # one interface per clock domain
+└── <dut>_tb.sv
 ```
 
 Rules:
@@ -131,11 +225,18 @@ Rules:
 - **Each file's base name equals the class/package/interface/module it defines**
   (see Naming convention). So the `package` `` `include `` block is regenerated
   to list the actual `<Prefix>*.sv` files, in include order.
-- `<dut>_if.sv` and `<dut>_tb.sv` are module-scope files kept at `<TB_DIR>/` root
-  (outside `class/`) and compiled separately from the class package.
-- **Compile order** (as listed in `tb_file_list.txt`): interface -> package ->
-  testbench. The interface must precede the package because `Config` references
-  `virtual <dut>_if`.
+- **No `<Prefix>Sqr.sv`** in either form — the sequencer typedef is declared in
+  the package. Emit that file only for an extended sequencer class
+  (`coding-conventions.md` → "Sequencer: type specialization by default").
+- The interface files, `<dut>_tb_defines.svh` and `<dut>_tb.sv` are
+  module-scope files kept at `<TB_DIR>/` root (outside `class/`) and compiled
+  separately from the class package.
+- **Compile order** (as listed in `tb_file_list.txt`): defines -> interface(s)
+  -> package -> testbench. The interfaces must precede the package because
+  `Config` references `virtual <dut>_if` (one handle per clock domain); the
+  defines file, when present, precedes everything.
+- **Grouping directories carry no meaning for names**: `Test/Reset/` holds
+  `<Prefix>ResetTest.sv` defining `<Prefix>ResetTest`, not `Reset<Prefix>Test`.
 - `make` runs from `<SIM_DIR>/`, so it finds `src_filelist.txt` /
   `tb_file_list.txt` there and **the paths inside those lists are relative to
   `<SIM_DIR>/`** (e.g. `../tb/class/CtrlMgrAgt.sv`). Run artifacts (`work/`, logs,
@@ -149,7 +250,8 @@ Rules:
 ## Interface (template: `interface`)
 
 Several classes reference a virtual interface named by `Config.vif` (default
-type `dut_if`). Use the `interface` template
+type `dut_if`) — one such handle **per clock domain** (see "Clock-domain
+partitioning"). Use the `interface` template
 (`ai-skill/templates/systemverilog/interface.md`) and adapt it to the DUT's ports. The
 stock template already provides the contract the other components rely on:
 
@@ -159,9 +261,11 @@ stock template already provides the contract the other components rely on:
 - **Clocking block** `cb` — the driver synchronises with `@vif.cb`.
 - **Modports** `drv_mp` (driver), `mon_mp` (monitor) and `dut_mp` (DUT hookup).
 
-The testbench instantiates it as `tb_if(.clk(clk), .rst_n(rst_n))` and connects
-the DUT through `dut_mp`. Note the stock monitor samples on a `valid` qualifier
-placeholder — point it at the interface's actual `*_vld` signal when filling it.
+The testbench instantiates it as `tb_if(.clk(clk), .rst_n(rst_n))` — once per
+clock domain, each with that domain's clock and reset — and connects the DUT
+through `dut_mp`. Note the stock monitor samples on a `valid` qualifier
+placeholder — point it at the interface's actual `*_vld` signal when filling it,
+and keep every `@` wait inside the component on that one domain's `clk`/`cb`.
 
 ## Wiring contract
 
@@ -171,13 +275,13 @@ generated `Config` class** (e.g. `scb_en = 1`, `cov_en = 1`, `fault_inject_en = 
 `ref_latency = <n>`) — the `test`/`testbench` do not turn them on.
 
 - `cfg.drv_en` → agent active/passive.
-- `cfg.cov_en` → build `cov`; connect `i_agt.ap → cov_sti_fifo → cov.imon_getp`.
+- `cfg.cov_en` → build `cov`; connect `iagt.ap → cov_sti_fifo → cov.imon_getp`.
 - `cfg.scb_en` → build `mdl` + `scb` and their FIFOs:
-  - `i_agt.ap → mdl_sti_fifo → mdl.imon_getp` and `→ scb_sti_fifo → scb.imon_getp`;
-  - `o_agt.ap → scb_obs_fifo → scb.omon_getp` (through `fi` when `cfg.fault_inject_en`);
+  - `iagt.ap → mdl_sti_fifo → mdl.imon_getp` and `→ scb_sti_fifo → scb.imon_getp`;
+  - `oagt.ap → scb_obs_fifo → scb.omon_getp` (through `fi` when `cfg.fault_inject_en`);
   - `mdl.scb_putp → scb_exp_fifo → scb.mdl_getp` (FIFO depth = `ref_latency`).
 - The **integrated** env instead nests sub-environments (`env0`, `env1`) and a
-  virtual sequencer whose `sqrN` handles point at `envN.i_agt.sqr`.
+  virtual sequencer whose `sqrN` handles point at `envN.iagt.sqr`.
 
 ## Simulation flow (`make`)
 
@@ -185,7 +289,8 @@ Emit **only** the `make` (Makefile) flow into `<SIM_DIR>/`; it is self-contained
 (it embeds its own run/`do` logic). The `tcl/*` do-scripts in the library are
 optional alternatives and are **not** generated. The Makefile expects `TB_MODULE`
 (the `<dut>_tb` name), a `src_filelist.txt` (RTL) and a `tb_file_list.txt`
-(interface + package + testbench). It supports `make all`
+(defines, when present, then the interfaces, the package and the testbench).
+It supports `make all`
 (init+compile+optimize+run) with overridable `UVM_TEST`, `DEBUG`, `COV_EN`, etc.
 
 Two Makefile defaults are placeholders you must set explicitly (they are not
@@ -195,6 +300,26 @@ substituted by the template):
   actual base test class you generate** (`<Prefix>Test`).
 - `QUESTA_HOME` defaults to a specific install path. **Set it to the QuestaSim
   install on the target machine.**
+
+### Parameters shared by the testbench and the tests
+
+The testbench is module scope and the tests are class scope, so a value both
+need has to come from one place:
+
+- **Default to the package.** Declare it as a `parameter` or `typedef` in
+  `<dut>_tb_pkg`; the testbench gets it by importing the package, the classes by
+  being inside it. Typed, scoped, and impossible to collide across packages.
+- **A macro only when the package cannot serve.** That is the narrow case of a
+  value needed *before* or *outside* the package — a port width in the
+  testbench's own wire declarations, or an interface parameter. Put those, and
+  only those, in `<dut>_tb_defines.svh`: an `` `ifndef ``-guarded file at
+  `<TB_DIR>/` root, listed **first** in `tb_file_list.txt`, before the
+  interfaces.
+- Do not duplicate a literal between the testbench and a class. If the same
+  number appears in both, one of the two forms above is missing.
+- There is no template for the defines file; write it directly (guard, one
+  `` `define `` per value, `` `endif `` naming the guard). Nothing else belongs
+  in it.
 
 ## Gotchas and required adaptations
 
@@ -225,35 +350,55 @@ house style you must adapt to. Handle them explicitly when assembling a platform
   latency (checked in the scoreboard's `latency_check`) and the depth of
   `scb_exp_fifo`. The default `0` means an unbounded FIFO and a zero-latency
   expectation - set it to the DUT's real latency.
-- **Transaction: field automation vs. `do_*` helpers.** The `transaction`
-  template's `` `uvm_field_* `` registrations already provide
-  `do_copy`/`do_compare`/`convert2string`/`do_print`. Use the
-  `transaction__reload-*` helper templates **only** when you need custom behavior;
-  do not add them alongside field automation, or you double-implement.
+- **Transaction: `do_*` helpers replace field automation.** The stock
+  `transaction` template registers its fields with `` `uvm_field_* ``, which
+  would provide `do_copy`/`do_compare`/`convert2string`/`do_print` implicitly.
+  **Do not keep that registry.** Delete it and fill the four
+  `transaction__reload-*` helper templates instead — explicit methods, no
+  run-time field automation. The two are mutually exclusive: keeping both
+  double-implements copy/compare/print. See `coding-conventions.md` →
+  "Transactions: `do_*` methods, not field automation", and the scoreboard rule
+  that depends on it.
+- **Monitor and driver bodies must respect the code rules.** `drive_req`,
+  `sample_txn`, `ref_proc` and the coverage bins are written by hand, so the
+  4-state comparison rule and the public-member rule apply to them, not just to
+  the templates (`coding-conventions.md`).
 
 ## Full-platform assembly checklist
 
-1. Collect: DUT module name + port list, clock/reset names, whether the class
-   set is parameterized, and which optional pieces are wanted (coverage, model +
-   scoreboard, fault injector; single vs integrated env). Remember disabled
-   components still need stub files (see Gotchas).
+0. Read `coding-conventions.md` — it governs every line written below.
+1. Collect: DUT module name + port list, **the clock domains and which ports
+   belong to each**, clock/reset names per domain, whether the class set is
+   parameterized, and which optional pieces are wanted (coverage, model +
+   scoreboard, fault injector; single vs integrated env). One interface,
+   driver and monitor per domain (see "Clock-domain partitioning"). Remember
+   disabled components still need stub files (see Gotchas).
 2. Choose the class prefix (PascalCase, e.g. `CtrlMgr`) and DUT name (snake_case,
    e.g. `ctrl_mgr`), and the two output roots `<TB_DIR>`/`<SIM_DIR>`. File base
    names equal what they define (see Naming convention / Output layout).
-3. Fill the `interface` template with the DUT ports (see the interface section);
-   write it to `<TB_DIR>/<dut>_if.sv`.
+3. Fill the `interface` template with the DUT ports (see the interface
+   section) — once per clock domain, to `<TB_DIR>/<dut>_<domain>_if.sv`, or
+   `<TB_DIR>/<dut>_if.sv` for a single-domain DUT. Add
+   `<TB_DIR>/<dut>_tb_defines.svh` only if a value must cross module and class
+   scope (see "Parameters shared by the testbench and the tests").
 4. Fill the class templates in include order into `<TB_DIR>/class/` (4-space
-   indent), keeping type/instance names consistent; resolve `{{PARAM_SUFFIX}}`
-   from whether the class is parameterized. For a directed platform, build both
-   agents from the one `agent` template (active `i_agt`; monitor-only `o_agt` with
+   indent, one directory per clock domain, tests/sequences grouped once there
+   are three or more), keeping type/instance names consistent; resolve
+   `{{PARAM_SUFFIX}}` from whether the class is parameterized. The transaction
+   gets `do_*` methods and no field registry; the sequencer is a typedef, not a
+   file. For a directed platform, build both
+   agents from the one `agent` template (active `iagt`; monitor-only `oagt` with
    `sqr`/`drv` removed). When the scoreboard is enabled, also emit a
    scoreboard-check test (`<Prefix>ScbTest`) from
    `test__uvm-test-to-verify-scoreboard` (see Tests).
 5. Emit `package` (`<dut>_tb_pkg` in `<TB_DIR>/class/`) - regenerate its
-   `` `include `` list to name your actual `<Prefix>*.sv` files in include order -
-   and `testbench` (`<dut>_tb` at `<TB_DIR>/`), wiring the DUT ports to `tb_if.*`.
+   `` `include `` list to name your actual `<Prefix>*.sv` files, with their
+   sub-directory paths, in include order, and keep the `<Prefix>Sqr` typedef
+   after the transaction include - and `testbench` (`<dut>_tb` at `<TB_DIR>/`),
+   wiring the DUT ports to each domain's `tb_if.*`.
 6. Emit `Makefile` (no `tcl` do-scripts) and `src_filelist.txt` /
-   `tb_file_list.txt` in `<SIM_DIR>/` (list paths relative to it, interface
-   before package); set `UVM_TEST` to `<Prefix>Test` and `QUESTA_HOME` to the
+   `tb_file_list.txt` in `<SIM_DIR>/` (list paths relative to it; defines
+   first when present, then every interface, then the package, then the
+   testbench); set `UVM_TEST` to `<Prefix>Test` and `QUESTA_HOME` to the
    target QuestaSim install (see Simulation flow).
 7. Verify by compiling: `make all` (see the verification notes in SKILL.md).

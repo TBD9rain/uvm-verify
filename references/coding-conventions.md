@@ -1,0 +1,94 @@
+# UVM code conventions
+
+Rules every file this skill writes must follow — the templates already comply
+where they can, but the driver body, the monitor sampling, the reference model,
+the coverage bins and every hand-written line around a template do not come
+from the library, so the rules are stated here rather than assumed.
+
+`platform-layout.md` covers *structure* (file set, output layout, clock-domain
+partitioning, wiring). This file covers *code*. When a template's stock text
+contradicts a rule below, the rule wins and the filled template is adapted.
+
+## Naming
+
+- **Direction prefix `i` / `o` is relative to the DUT port direction**, never to
+  the component's own port direction: `iagt` / `imon` sit on the DUT inputs,
+  `oagt` / `omon` on the DUT outputs. The same reading applies to the TLM port
+  names `imon_getp` / `omon_getp` — an input-side monitor feeds them.
+- **No underscore after the prefix**: the env handles are `iagt` and `oagt`,
+  spelled like `imon` / `omon`. (`i_agt` / `o_agt` was the old spelling; the
+  templates no longer use it.)
+- **No domain prefix on these handles**, even for a multi-clock-domain platform.
+  Each handle lives inside one env subtree, so there is nothing to disambiguate;
+  the domain appears in the *component class names and directories* instead
+  (see `platform-layout.md` → "Clock-domain partitioning").
+
+## Member access: public by default
+
+Declare class members public. Do **not** add `protected` or `local`.
+
+This is a default, not a ban: members inherited from a UVM base class keep
+whatever access that class gave them. It is also a prerequisite for the
+transaction rule below — `do_copy` and `do_compare` reach into the peer object's
+fields after `$cast`, which public members make straightforward.
+
+## 4-state comparison
+
+- Compare 4-state values (`logic`, `reg`, `wire`, and any packed type built from
+  them) with `===` / `!==`. With `==`, an X or Z on either side yields X, which
+  an `if` then treats as false — a mismatch silently reads as "equal enough".
+- Keep `==` / `!=` for 2-state types (`int`, `bit`, `byte`, `shortint`), for
+  enums (`uvm_active_passive_enum`, verbosity levels) and for counts. Using
+  `===` there is noise.
+- Detect unknowns with `$isunknown(expr)`, not by comparing against `'x`.
+
+This applies with full force to the hand-written bodies: the driver's
+`drive_req`, the monitor's `sample_txn` valid qualifier and payload capture, the
+reference model's `ref_proc`, and any assertion added to the interface.
+
+## Transactions: `do_*` methods, not field automation
+
+The transaction class implements, at minimum, `do_copy`, `do_compare`,
+`convert2string` and `do_print`, and **does not** register its fields with the
+`` `uvm_field_* `` macros. Fill them from the `transaction__reload-do-copy-function`,
+`transaction__reload-do-compare-function`,
+`transaction__reload-convert2string-function` and
+`transaction__reload-do-print-function` templates.
+
+- `do_compare` returns `int` and aggregates its per-field results through
+  `comparer.get_result()`; it must not return `1` unconditionally.
+- `convert2string` is the single source of the object's text form; `do_print`
+  reuses it instead of repeating the field list.
+- Field automation and `do_*` are mutually exclusive. The
+  `` `uvm_field_* `` registries (`transaction__uvm-transaction`'s stock body and
+  the `basic__*-field-automation-registry` snippets) remain in the library and
+  stay available for a one-off object, but a generated transaction uses the
+  `do_*` form; adding both double-implements copy/compare/print.
+
+## Scoreboard: compare through the transaction
+
+The scoreboard checks values by calling the transaction's comparison method —
+`exp_txn.compare(obs_txn)` — and never by comparing fields one at a time. The
+comparison method *is* `do_compare` from the rule above, so the two are one
+mechanism: a field-by-field check hand-added to a generated scoreboard bypasses
+`do_compare` and is a defect, not an optimization.
+
+Report on the aggregate result, and print the stimulus, expected and observed
+transactions (via `convert2string` / `print`) when it fails or when the
+verbosity is `UVM_DEBUG`.
+
+## Sequencer: type specialization by default
+
+A sequencer that only carries a transaction type is a typedef, not a class:
+
+```systemverilog
+typedef uvm_sequencer #(.REQ (<Prefix>Txn)) <Prefix>Sqr;
+```
+
+Take it from `sequencer__uvm-sequencer-type-specialization` and declare it in the
+package (see `platform-layout.md`), so no `<Prefix>Sqr.sv` file exists.
+
+Use `sequencer__uvm-sequencer-extended-class` — a real class in its own file —
+only when the sequencer must carry something: a virtual sequencer holding
+sub-sequencer handles, or any member a sequence reaches through `p_sequencer`.
+`sequencer__uvm-virtual-sequencer` is always the extended form.
