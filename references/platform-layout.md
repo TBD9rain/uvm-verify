@@ -31,7 +31,7 @@ shared by config/driver/monitor/testbench.
 |----------------|---------------|---------------|----------|----------|------|
 | `Config.sv`  | `config` | `Config` | `uvm_object` | `cfg` | Holds the virtual interface handle `vif` and the run-time enables (`drv_en`, `scb_en`, `fault_inject_en`, `cov_en`, `ref_latency`). Distributed via `uvm_config_db`. |
 | `Txn.sv`     | `transaction__uvm-transaction` (+ `transaction__reload-do-*` helpers) | `Txn` | `uvm_sequence_item` | — | Transaction item; add fields plus `do_copy`/`do_compare`/`convert2string`/`do_print`. |
-| `Sqr.sv`     | `sequencer__uvm-sequencer` | `Sequencer` | `uvm_sequencer #(Txn)` | `sqr` | Lives inside the agent. |
+| `Sqr.sv`     | `sequencer__uvm-sequencer-type-specialization` (default) / `sequencer__uvm-sequencer-extended-class` | `Sequencer` | `uvm_sequencer #(Txn)` | `sqr` | Lives inside the agent. A typedef needs no file of its own; the extended class does. |
 | `Drv.sv`     | `driver` | `Driver` | `uvm_driver #(Txn)` | `drv` | Drives via the `drv_mp` modport; waits on `vif.cb`, `vif.rst_n`. |
 | `Mon.sv`     | `monitor` | `Monitor` | `uvm_monitor` | `mon` | Samples via the `mon_mp` modport; publishes on `ap`. Uses `vif.clk`, `vif.clk_cnt`. |
 | `Agt.sv`     | `agent` | `Agent` | `uvm_agent` | `i_agt`/`o_agt` | Wraps `sqr`+`drv`+`mon`+`ap`; active/passive from `cfg.drv_en`. |
