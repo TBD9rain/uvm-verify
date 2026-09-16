@@ -55,8 +55,14 @@ The transaction class implements, at minimum, `do_copy`, `do_compare`,
 `transaction__reload-convert2string-function` and
 `transaction__reload-do-print-function` templates.
 
-- `do_compare` returns `int` and aggregates its per-field results through
-  `comparer.get_result()`; it must not return `1` unconditionally.
+- `do_compare` returns `bit`, and that bit is the aggregate of the comparer's
+  own miscompare count — in UVM 1.2, `return (comparer.result == 0);` (the class
+  exposes `result` as a variable; there is no `get_result()`). It must not
+  return `1` unconditionally.
+- Hand every mismatch to the comparer (`comparer.compare_field_int(...)`) so its
+  count and `show_max` stay meaningful. For a large array, compare the size and
+  then pass only the differing elements — looping the whole array through the
+  comparer is correct but unusably slow.
 - `convert2string` is the single source of the object's text form; `do_print`
   reuses it instead of repeating the field list.
 - Field automation and `do_*` are mutually exclusive. The
@@ -88,7 +94,22 @@ typedef uvm_sequencer #(.REQ (<Prefix>Txn)) <Prefix>Sqr;
 Take it from `sequencer__uvm-sequencer-type-specialization` and declare it in the
 package (see `platform-layout.md`), so no `<Prefix>Sqr.sv` file exists.
 
+**A parameterized class set cannot put it at package scope** — a typedef takes no
+parameters of its own. Declare it instead inside the parameterized class that
+needs it, next to the transaction typedef it depends on:
+
+```systemverilog
+typedef <Prefix>Txn #(DATA_WIDTH) TXN;
+typedef uvm_sequencer #(.REQ (TXN)) SQR;
+```
+
+The agent then declares `SQR sqr;` and builds it with `SQR::type_id::create`.
+
+A sequence that only needed `p_sequencer` as a `uvm_config_db` context does not
+need the handle typed at all: use `m_sequencer` and drop
+`` `uvm_declare_p_sequencer ``.
+
 Use `sequencer__uvm-sequencer-extended-class` — a real class in its own file —
 only when the sequencer must carry something: a virtual sequencer holding
-sub-sequencer handles, or any member a sequence reaches through `p_sequencer`.
-`sequencer__uvm-virtual-sequencer` is always the extended form.
+sub-sequencer handles, or a member a sequence genuinely reaches through
+`p_sequencer`. `sequencer__uvm-virtual-sequencer` is always the extended form.

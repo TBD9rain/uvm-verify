@@ -47,7 +47,9 @@ alongside building one, and imitate its structure rather than inventing your own
   **two independent verification domains** (`FrameData` for pixel content/latency
   and `FrameRowCtrl` for row/sync timing), each a self-contained component set
   under `tb/class/<Domain>/`, all sharing one `video_if` and one `VideoConfig`.
-  Use it as the model when a DUT needs more than one domain.
+  Use it as the model when a DUT needs more than one domain on the same clock;
+  a DUT with several *clocks* gets one interface per clock instead
+  (`platform-layout.md` → "Clock-domain partitioning").
 - Its `example/video/sim/` uses the `make` Makefile and file lists that this skill
   emits, so it also demonstrates the expected build area.
 
@@ -55,12 +57,15 @@ When the user's request resembles part of this example (a domain, a component, o
 the whole platform), prefer reading the matching file there for a filled-in,
 compiling reference over reasoning from the template alone.
 
-**Conventions outrank the example.** It predates the current rules and has not
-been updated: it shares one `video_if` across its two clock domains, names its
-env handles `i_agt` / `o_agt`, and defines a separate sequencer class. Where it
-disagrees with `references/coding-conventions.md` or
-`references/platform-layout.md`, follow the references and treat the example as
-an illustration of structure only.
+The example follows `references/coding-conventions.md`: its transactions
+implement `do_*` with no field registry, its scoreboards compare through the
+transaction, its sequencer is a typedef inside the agent (the class set is
+parameterized, so it cannot sit at package scope), its env handles are `iagt` /
+`oagt`, and `DATA_WIDTH` / `PIXEL_PER_CLOCK` are declared once as `video_tb_pkg`
+parameters that the testbench imports. Its two domains (`FrameData`,
+`FrameRowCtrl`) share one `video_if` because the DUT has **one clock** - they
+are verification domains, not clock domains. Should the two ever disagree, the
+references win.
 
 ## Where the templates are
 
