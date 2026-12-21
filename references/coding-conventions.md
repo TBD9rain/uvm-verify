@@ -92,7 +92,8 @@ typedef uvm_sequencer #(.REQ (<Prefix>Txn)) <Prefix>Sqr;
 ```
 
 Take it from `sequencer__uvm-sequencer-type-specialization` and declare it in the
-agent package (see `platform-layout.md`), so no `<Prefix>Sqr.sv` file exists.
+package — the agent package, for a split block (see `platform-layout.md`) — so no
+`<Prefix>Sqr.sv` file exists.
 
 **A parameterized class set cannot put it at package scope** — a typedef takes no
 parameters of its own. Declare it instead inside the parameterized class that

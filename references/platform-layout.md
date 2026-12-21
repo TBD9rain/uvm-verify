@@ -29,22 +29,37 @@ immediately after `` `include "Txn.sv" `` (see `coding-conventions.md` →
 The names above (`Config.sv`, `Txn.sv`, …) are the **canonical role tokens** from
 the stock `package` snippet. Emitted files carry the DUT prefix
 (`<Prefix>Config.sv`, …) and the package regenerates its `` `include `` list to
-match (see Naming convention). Around these classes sit the packages (three of
-them — `<dut>_agent_pkg`, `<dut>_env_pkg`, `<dut>_test_pkg`, all from template
-`package`; see "Package split"), the top module (`<dut>_tb`, template
-`testbench`), and the DUT interface (`<dut>_if`, or `<dut>_<domain>_if` once
-there is more than one clock domain, template `interface`) shared by
-config/driver/monitor/testbench.
+match (see Naming convention). Around these classes sit the package
+(`<dut>_tb_pkg`, template `package` — three packages instead when a
+higher-level platform reuses the block; see "Package split"), the top module
+(`<dut>_tb`, template `testbench`), and the DUT interface (`<dut>_if`, or
+`<dut>_<domain>_if` once there is more than one clock domain, template
+`interface`) shared by config/driver/monitor/testbench.
 
 ## Package split
 
-The class set is always split across **three packages**, so that a platform
-verifying a block higher up can reuse what a verified block already has — either
-its whole `Env`, or only its agent — by importing the layer it needs.
+A block verified on its own keeps **one package**, `<dut>_tb_pkg`. A block that
+a higher-level platform reuses splits its class set across **three packages**,
+so the upper platform can take what the block already has — either its whole
+`Env`, or only its agent — by importing the layer it needs.
+
+### When to split
+
+- **Nothing above reuses the block** — the single `<dut>_tb_pkg`. This is the
+  default, including for the top module of a design.
+- **A higher-level platform reuses it** (or is planned to) — split that block
+  into the three packages below. The upper platform itself follows the same
+  rule: unless something reuses *it*, it keeps a single `<top>_tb_pkg` that
+  imports the reused block's packages.
+
+Splitting later is mechanical: divide the `` `include `` lines between three
+package files, add the `import` lines, split the file list. The class files
+themselves do not change, so a block can start with one package and be split
+the day something reuses it.
 
 Reuse means **importing the package, never `` `include ``-ing the files again**.
 Including them would compile the same classes into a second package:
-`sub_a_agent_pkg::SubATxn` and `top_agent_pkg::SubATxn` are then two
+`sub_a_agent_pkg::SubATxn` and `top_tb_pkg::SubATxn` are then two
 incompatible types, their TLM ports cannot connect, and the factory holds two
 registrations under one name.
 
@@ -300,9 +315,9 @@ Two casing styles, by scope:
   every cross-reference (e.g. the type the env instantiates for `iagt`) use the
   exact same name.
 - **Packages / interface / testbench / defines** — snake_case: the `<dut>_`
-  prefix + suffix `_agent_pkg` / `_env_pkg` / `_test_pkg` / `_if` / `_tb` /
-  `_tb_defines`. E.g. DUT `ctrl_mgr` → `ctrl_mgr_agent_pkg`,
-  `ctrl_mgr_env_pkg`, `ctrl_mgr_test_pkg`, `ctrl_mgr_if`, `ctrl_mgr_tb` in the
+  prefix + suffix `_tb_pkg` (or `_agent_pkg` / `_env_pkg` / `_test_pkg` for a
+  split block) / `_if` / `_tb` / `_tb_defines`. E.g. DUT `ctrl_mgr` →
+  `ctrl_mgr_tb_pkg`, `ctrl_mgr_if`, `ctrl_mgr_tb` in the
   matching `.sv` files, and `ctrl_mgr_tb_defines.svh` when a cross-scope macro
   is needed. Per clock domain, the interface becomes
   `<dut>_<domain>_if` (e.g. `ctrl_mgr_apb_if`).
@@ -381,9 +396,7 @@ Single clock domain, few tests — the flat form:
 ```
 <TB_DIR>/                          # testbench sources
 ├── class/                         # everything the package `include`s
-│   ├── <dut>_agent_pkg.sv         # Config/Txn/Drv/Mon/Agt/Seq + <Prefix>Sqr typedef
-│   ├── <dut>_env_pkg.sv           # RefMdl/Scb/ScbFI/Cov/Env + virtual sequences
-│   ├── <dut>_test_pkg.sv          # Test/ScbTest
+│   ├── <dut>_tb_pkg.sv            # the package (three when the block is reused)
 │   ├── <Prefix>Config.sv  <Prefix>Txn.sv     # split In/OutTxn if directed
 │   ├── <Prefix>Drv.sv  <Prefix>Mon.sv  <Prefix>Agt.sv
 │   ├── <Prefix>RefMdl.sv  <Prefix>Scb.sv  <Prefix>ScbFI.sv  <Prefix>Cov.sv
@@ -391,7 +404,7 @@ Single clock domain, few tests — the flat form:
 │   └── <Prefix>ScbTest.sv         # scoreboard-check test, when scb enabled
 ├── <dut>_tb_defines.svh           # only if cross-scope macros are needed
 ├── <dut>_if.sv                    # interface (module scope, not in the package)
-└── <dut>_tb.sv                    # top module; imports <dut>_test_pkg
+└── <dut>_tb.sv                    # top module; imports <dut>_tb_pkg
 <SIM_DIR>/                         # also the working directory for sim.py
 ├── src_filelist.txt               # RTL sources
 ├── tb_file_list.txt               # defines -> interfaces -> package -> testbench
@@ -404,7 +417,7 @@ grouped tests/sequences:
 ```
 <TB_DIR>/
 ├── class/
-│   ├── <dut>_{agent,env,test}_pkg.sv   # three packages, same directory
+│   ├── <dut>_tb_pkg.sv            # `include`s every path below, in order
 │   ├── <Prefix>Config.sv          # one vif handle per domain
 │   ├── <Domain>/                  # one directory per clock domain
 │   │   ├── <Prefix><Domain>Txn.sv  (or In/OutTxn)
@@ -431,10 +444,11 @@ Rules:
   module-scope files kept at `<TB_DIR>/` root (outside `class/`) and compiled
   separately from the class package.
 - **Compile order** (as listed in `tb_file_list.txt`): defines -> interface(s)
-  -> agent package -> env package -> test package -> testbench. The interfaces
-  must precede the agent package because `Config` references `virtual <dut>_if`
-  (one handle per clock domain); the defines file, when present, precedes
-  everything. A reused block's packages precede the ones that import them.
+  -> package -> testbench; a split block's packages go agent -> env -> test.
+  The interfaces must precede the package because `Config` references
+  `virtual <dut>_if` (one handle per clock domain); the defines file, when
+  present, precedes everything. A reused block's packages precede the ones
+  that import them.
 - **Grouping directories carry no meaning for names**: `Test/Reset/` holds
   `<Prefix>ResetTest.sv` defining `<Prefix>ResetTest`, not `Reset<Prefix>Test`.
 - `sim.py` runs from `<SIM_DIR>/`, so it finds `src_filelist.txt` /
@@ -449,9 +463,7 @@ Rules:
   -f ../../sub_a/tb/sub_a_env_file_list.txt     # whole env (pulls in its agent list)
   -f ../../sub_b/tb/sub_b_agent_file_list.txt   # agent only
   ../tb/top_if.sv
-  ../tb/class/top_agent_pkg.sv
-  ../tb/class/top_env_pkg.sv
-  ../tb/class/top_test_pkg.sv
+  ../tb/class/top_tb_pkg.sv
   ../tb/top_tb.sv
   ```
 
@@ -541,10 +553,10 @@ The testbench is module scope and the tests are class scope, so a value both
 need has to come from one place:
 
 - **Default to the package.** Declare it as a `parameter` or `typedef` in
-  `<dut>_agent_pkg`; the testbench gets it by importing a package that exports
-  it, the classes by being inside or importing the agent package. Typed and
-  scoped; prefix the name with the block (see "Constraints that reuse adds") so
-  two imported packages cannot collide on it.
+  `<dut>_tb_pkg` (in the agent package, for a split block); the testbench gets it
+  by importing that package, the classes by being inside or importing it. Typed
+  and scoped; in a block that is reused, prefix the name with the block (see
+  "Constraints that reuse adds") so two imported packages cannot collide on it.
 - **A macro only when the package cannot serve.** That is the narrow case of a
   value needed *before* or *outside* the package — a port width in the
   testbench's own wire declarations, or an interface parameter. Put those, and
@@ -603,9 +615,11 @@ house style you must adapt to. Handle them explicitly when assembling a platform
 ## Full-platform assembly checklist
 
 0. Read `coding-conventions.md` — it governs every line written below. Settle
-   whether this platform reuses a verified block's agent or whole env; if it
-   does, it imports that block's `<dut>_agent_pkg` or `<dut>_env_pkg` instead of
-   including its files (see "Package split").
+   two things (see "Package split"): whether this platform reuses a verified
+   block's agent or whole env — if so it imports that block's `<dut>_agent_pkg`
+   or `<dut>_env_pkg` instead of including its files — and whether a
+   higher-level platform will reuse *this* block, which is the only case that
+   splits its own package in three.
 1. Collect: DUT module name + port list, **the clock domains and which ports
    belong to each**, clock/reset names per domain, whether the class set is
    parameterized, and which optional pieces are wanted (coverage, model +
@@ -630,12 +644,13 @@ house style you must adapt to. Handle them explicitly when assembling a platform
    `sqr`/`drv` removed). When the scoreboard is enabled, also emit a
    scoreboard-check test (`<Prefix>ScbTest`) from
    `test__uvm-test-to-verify-scoreboard` (see Tests).
-5. Emit the three packages from the `package` template into `<TB_DIR>/class/`
-   (`<dut>_agent_pkg`, `<dut>_env_pkg`, `<dut>_test_pkg`) - regenerate each
+5. Emit `package` (`<dut>_tb_pkg` in `<TB_DIR>/class/`) - regenerate its
    `` `include `` list to name your actual `<Prefix>*.sv` files, with their
-   sub-directory paths, in include order; the `<Prefix>Sqr` typedef goes in the
-   agent package after the transaction include, and the env package imports and
-   exports the agent package. Import (never `` `include ``) any reused block's
+   sub-directory paths, in include order, and keep the `<Prefix>Sqr` typedef
+   after the transaction include. For a block that is reused above, emit the
+   three packages instead (`<dut>_agent_pkg`, `<dut>_env_pkg`,
+   `<dut>_test_pkg`, the typedef in the agent package), each importing directly
+   the packages it uses. Import (never `` `include ``) any reused block's
    packages. Then emit `testbench` (`<dut>_tb` at `<TB_DIR>/`), wiring the DUT
    ports to each domain's `tb_if.*`.
 6. Emit `sim.py` (no `tcl` do-scripts) and `src_filelist.txt` /

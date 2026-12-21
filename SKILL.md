@@ -126,7 +126,9 @@ written. Then:
    or whole env (if so, `import` its package — never `` `include `` its files;
    see `platform-layout.md` → "Package split" — and reach the sub-block's
    internal signals with `bind`, through an interface whose signals are all
-   `input` ports — see "Observing a sub-block with `bind`"); DUT module name and
+   `input` ports — see "Observing a sub-block with `bind`"); whether a
+   higher-level platform will reuse this block (only then is its package split
+   in three); DUT module name and
    port list; **the clock domains, and which ports belong to each**; clock and
    reset names per domain; whether the class set is parameterized; which
    optional pieces are wanted (coverage, reference model + scoreboard, fault
@@ -136,8 +138,8 @@ written. Then:
    boundary - one interface, one driver and one monitor per domain, each
    domain's component set in `<TB_DIR>/class/<Domain>/` with the domain in the
    class prefix. Every file's base name equals what it defines (classes
-   PascalCase `<Prefix><Token>`; packages/interface/testbench snake_case
-   `<dut>_{agent,env,test}_pkg` / `<dut>_<domain>_if` / `<dut>_tb`).
+   PascalCase `<Prefix><Token>`; package/interface/testbench snake_case
+   `<dut>_tb_pkg` / `<dut>_<domain>_if` / `<dut>_tb`).
 2. **Confirm the two output roots** - `<TB_DIR>` for sources, `<SIM_DIR>` for the
    build area - and follow the file placement in `platform-layout.md` → "Output
    layout".
@@ -176,21 +178,23 @@ written. Then:
    Group tests and sequences into `class/Test/<Function>/` and
    `class/Seq/<Function>/` once there are three or more of them; keep `class/`
    flat below that.
-5. **Emit the three packages** from the `package` template -
-   `<dut>_agent_pkg` (Config/Txn/Drv/Mon/Agt + base sequences, and the
-   `<Prefix>Sqr` typedef after the transaction include), `<dut>_env_pkg`
+5. **Emit** the `package` (`<dut>_tb_pkg`) - regenerate its `` `include `` list
+   to name your actual `<Prefix>*.sv` files (one class per file, in include
+   order, each with its sub-directory path relative to the package file), and
+   keep the `<Prefix>Sqr` typedef the template declares after the transaction
+   include. **Only when a higher-level platform reuses this block**, emit three
+   packages instead: `<dut>_agent_pkg` (Config/Txn/Drv/Mon/Agt + base
+   sequences, and the `<Prefix>Sqr` typedef), `<dut>_env_pkg`
    (RefMdl/Scb/ScbFI/Cov/Env + virtual sequences, importing the agent package)
    and `<dut>_test_pkg` (Test/ScbTest, importing *both* of the others). No
    package re-exports another: a wildcard `export` only passes on the names the
    middle package happens to use itself, so every consumer imports directly what
-   it uses. Regenerate each
-   `` `include `` list to name your actual `<Prefix>*.sv` files (one class per
-   file, in include order, each with its sub-directory path relative to the
-   package file). Then emit the `testbench` (`<dut>_tb`), wiring the DUT's ports
-   to each domain's `tb_if.*` (the template leaves `u_dut()` empty). The
-   testbench imports the agent package for the types it names **and** the test
-   package, which it names nothing from - without that import the test classes
-   are not elaborated and `run_test` fails with `INVTST` at time 0.
+   it uses. Then emit the `testbench` (`<dut>_tb`), wiring the DUT's ports to
+   each domain's `tb_if.*` (the template leaves `u_dut()` empty). The testbench
+   imports `<dut>_tb_pkg` - or, for a split block, the agent package for the
+   types it names **and** the test package, which it names nothing from:
+   without that import the test classes are not elaborated and `run_test` fails
+   with `INVTST` at time 0.
 6. **Emit the build flow** into `<SIM_DIR>/`: `sim.py` from the `sim` template
    (do **not** emit the `tcl` do-scripts) and `src_filelist.txt` (RTL) +
    `tb_file_list.txt` (defines, when present → every interface → package →
