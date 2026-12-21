@@ -124,18 +124,20 @@ written. Then:
 
 1. **Gather inputs**: whether this platform reuses a verified sub-block's agent
    or whole env (if so, `import` its package — never `` `include `` its files;
-   see `platform-layout.md` → "Package split"); DUT module name and port list;
-   **the clock domains, and which ports belong to each**; clock and reset names per domain; whether the
-   class set is parameterized; which optional pieces are wanted (coverage,
-   reference model + scoreboard, fault injector); single vs integrated env; the
-   class prefix (PascalCase, e.g. `CtrlMgr`) and DUT name (snake_case, e.g.
-   `ctrl_mgr`). Ask concisely; fall back to sensible defaults. The clock domain
-   is the primary partitioning boundary - one interface, one driver and one
-   monitor per domain, each domain's component set in
-   `<TB_DIR>/class/<Domain>/` with the domain in the class prefix. Every file's
-   base name equals what it defines (classes PascalCase `<Prefix><Token>`;
-   packages/interface/testbench snake_case `<dut>_{agent,env,test}_pkg` /
-   `<dut>_<domain>_if` / `<dut>_tb`).
+   see `platform-layout.md` → "Package split" — and reach the sub-block's
+   internal signals with `bind`, through an interface whose signals are all
+   `input` ports — see "Observing a sub-block with `bind`"); DUT module name and
+   port list; **the clock domains, and which ports belong to each**; clock and
+   reset names per domain; whether the class set is parameterized; which
+   optional pieces are wanted (coverage, reference model + scoreboard, fault
+   injector); single vs integrated env; the class prefix (PascalCase, e.g.
+   `CtrlMgr`) and DUT name (snake_case, e.g. `ctrl_mgr`). Ask concisely; fall
+   back to sensible defaults. The clock domain is the primary partitioning
+   boundary - one interface, one driver and one monitor per domain, each
+   domain's component set in `<TB_DIR>/class/<Domain>/` with the domain in the
+   class prefix. Every file's base name equals what it defines (classes
+   PascalCase `<Prefix><Token>`; packages/interface/testbench snake_case
+   `<dut>_{agent,env,test}_pkg` / `<dut>_<domain>_if` / `<dut>_tb`).
 2. **Confirm the two output roots** - `<TB_DIR>` for sources, `<SIM_DIR>` for the
    build area - and follow the file placement in `platform-layout.md` → "Output
    layout".

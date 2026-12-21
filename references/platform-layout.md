@@ -143,6 +143,95 @@ whole env looks like.
 - **A reused block's class names are frozen.** File base name equals class name,
   so renaming one is a breaking change for every platform that imports it.
 
+## Observing a sub-block with `bind`
+
+When the DUT contains a block that was verified on its own, that block's ports
+are internal wires of the DUT: upstream RTL drives them, not the testbench. The
+upper testbench reaches them with `bind`, which places an interface *inside* the
+sub-block instance, wired to signals of that scope.
+
+**An interface used with `bind` must declare every signal as an `input` port.**
+Those ports are the only way the bind can connect it to the sub-block's signals,
+and an interface whose signals all arrive as inputs drives nothing, so it cannot
+fight the RTL that already drives those wires.
+
+### The bound interface is all inputs
+
+```systemverilog
+interface sub_if #(
+    parameter int unsigned DATA_WIDTH = 16)
+(
+    input logic clk,
+    input logic rst_n,
+
+    //  DUT signals: input ports only
+    input logic                     data_vld,
+    input logic [DATA_WIDTH - 1: 0] data);
+
+    modport mon_mp (
+        input clk,
+        input rst_n,
+        input data_vld,
+        input data);
+endinterface
+```
+
+Every signal is an `input` port. There is no clocking block, no internal
+variable and no declaration initializer, so nothing inside the interface is ever
+driven and it cannot conflict with the RTL that drives the same wire. Only a
+`mon_mp` modport is needed; nothing drives through it.
+
+### The bind statement belongs to the upper testbench
+
+```systemverilog
+bind u_dut.u_sub sub_if #(
+    .DATA_WIDTH (SUB_DATA_WIDTH))
+tb_sub_if (
+    .clk      (clk),
+    .rst_n    (rst_n),
+    .data_vld (proc_vld),
+    .data     (proc_data));
+```
+
+- **The port connections name signals of the target scope** (`u_sub` here), not
+  of the testbench, and they may be internal signals as well as ports. Taking
+  `clk` and `rst_n` from that scope puts the interface, and its monitor, in the
+  sub-block's clock domain without further work. Pass parameter values that are
+  visible from that scope too, typically the sub-block's own parameters.
+- **Target an instance path** (`u_dut.u_sub`) to observe one instance, or a
+  module name to place one interface in every instance of that module. Each
+  instance then gets its own interface, so the testbench fetches each by its own
+  path.
+- The statement lives in the upper testbench file, never in the sub-block's
+  sources: the sub-block's RTL and verification files stay untouched.
+
+### The testbench hands the handle to the config
+
+```systemverilog
+sub_cfg.vif = u_dut.u_sub.tb_sub_if;
+```
+
+The bound instance is reached by its hierarchical path, the same way the
+testbench would set a `vif` it instantiated itself. No `uvm_config_db`
+registration from inside the DUT is needed.
+
+### A reused env runs passive
+
+Set `sub_cfg.drv_en = UVM_PASSIVE` before distributing the config. The
+sub-block's input agent then builds only its monitor, while its scoreboard keeps
+comparing `iagt` against `oagt` — the sub-block is checked in place, inside the
+larger design.
+
+### The stock interface template is not one to bind
+
+The `interface` template is the *active* kind: its DUT signals are internal
+variables driven through the `cb` clocking block, and only `clk` / `rst_n` are
+ports. A bind cannot reach those variables, so bound into a sub-block it would
+observe nothing — and its clocking-block outputs would be a second driver on
+the same wires. Do not bind it; write an all-input interface like `sub_if`
+above for the signals to observe, and point the monitor that reads them at that
+interface.
+
 ## Component catalog
 
 | Canonical file | Template `id` | Default class | UVM base | Instance | Role |
