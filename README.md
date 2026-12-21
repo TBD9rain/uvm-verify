@@ -7,7 +7,7 @@ curated, AI-friendly template library.
 
 When triggered, the skill assembles UVM SystemVerilog code from templates:
 
-- **Full platform mode** — from a DUT name, its interface signals/parameters, and the desired component set, generate a complete UVM environment (interface, config, transaction, sequencer, driver, monitor, agent, reference model, scoreboard, fault injector, coverage, env, sequence, test, package, testbench) plus a QuestaSim `Makefile`, TCL flow, and file lists.
+- **Full platform mode** — from a DUT name, its interface signals/parameters, and the desired component set, generate a complete UVM environment (interface, config, transaction, sequencer, driver, monitor, agent, reference model, scoreboard, fault injector, coverage, env, sequence, test, package, testbench) plus a QuestaSim `sim.py` flow and file lists.
 - **Single component mode** — generate one component on demand from its template.
 
 ## Worked example
@@ -46,20 +46,20 @@ uvm-verify/
     │   ├── ultisnips/          # original UltiSnips sources
     │   │   ├── systemverilog/*.snippets
     │   │   ├── tcl/*.snippets
-    │   │   └── make.snippets
+    │   │   └── python/sim.snippets
     │   └── ai-skill/           # AI-friendly form of the same library
     │       ├── script/
     │       │   └── convert_ultisnips.py
     │       └── templates/      # generated AI-friendly templates
     │           ├── FORMAT.md
     │           ├── manifest.json
-    │           └── {systemverilog,tcl,make}/*.md
+    │           └── {systemverilog,tcl,python}/*.md
     └── digital-verify/         # submodule (TBD9rain/digital-verify) — worked example
         └── example/
             └── video/          # full UVM platform for a video-stream DUT
                 ├── src/        # DUT
                 ├── tb/         # interface, top module, class/ component sets
-                └── sim/        # Makefile + file lists (this skill's build flow)
+                └── sim/        # sim.py + file lists (this skill's build flow)
 ```
 
 ## Cloning

@@ -193,10 +193,10 @@ Single clock domain, few tests — the flat form:
 ├── <dut>_tb_defines.svh           # only if cross-scope macros are needed
 ├── <dut>_if.sv                    # interface (module scope, not in the package)
 └── <dut>_tb.sv                    # top module; imports <dut>_tb_pkg
-<SIM_DIR>/                         # also the working directory for `make`
+<SIM_DIR>/                         # also the working directory for sim.py
 ├── src_filelist.txt               # RTL sources
 ├── tb_file_list.txt               # defines -> interfaces -> package -> testbench
-└── Makefile                       # no tcl do-scripts are emitted
+└── sim.py                         # no Makefile and no tcl do-scripts
 ```
 
 Several clock domains and/or three or more tests — per-domain component sets and
@@ -237,13 +237,13 @@ Rules:
   defines file, when present, precedes everything.
 - **Grouping directories carry no meaning for names**: `Test/Reset/` holds
   `<Prefix>ResetTest.sv` defining `<Prefix>ResetTest`, not `Reset<Prefix>Test`.
-- `make` runs from `<SIM_DIR>/`, so it finds `src_filelist.txt` /
+- `sim.py` runs from `<SIM_DIR>/`, so it finds `src_filelist.txt` /
   `tb_file_list.txt` there and **the paths inside those lists are relative to
   `<SIM_DIR>/`** (e.g. `../tb/class/CtrlMgrAgt.sv`). Run artifacts (`work/`, logs,
   coverage db) also land in `<SIM_DIR>/`.
 - The **DUT RTL lives outside** both roots (the user's design tree); reference it
   from `src_filelist.txt` by relative path.
-- **Do not emit the `tcl/*` do-scripts.** The Makefile is the only build flow
+- **Do not emit the `tcl/*` do-scripts.** `sim.py` is the only build flow
   written to `<SIM_DIR>/`; the `tcl` templates remain in the library as optional
   alternatives.
 
@@ -283,23 +283,39 @@ generated `Config` class** (e.g. `scb_en = 1`, `cov_en = 1`, `fault_inject_en = 
 - The **integrated** env instead nests sub-environments (`env0`, `env1`) and a
   virtual sequencer whose `sqrN` handles point at `envN.iagt.sqr`.
 
-## Simulation flow (`make`)
+## Simulation flow (`sim.py`)
 
-Emit **only** the `make` (Makefile) flow into `<SIM_DIR>/`; it is self-contained
-(it embeds its own run/`do` logic). The `tcl/*` do-scripts in the library are
-optional alternatives and are **not** generated. The Makefile expects `TB_MODULE`
-(the `<dut>_tb` name), a `src_filelist.txt` (RTL) and a `tb_file_list.txt`
-(defines, when present, then the interfaces, the package and the testbench).
-It supports `make all`
-(init+compile+optimize+run) with overridable `UVM_TEST`, `DEBUG`, `COV_EN`, etc.
+Emit **only** the `sim` (Python) flow into `<SIM_DIR>/` as `sim.py`; it is
+self-contained (it embeds its own run/`do` logic and writes `reload.do` itself).
+The `tcl/*` do-scripts in the library are optional alternatives and are **not**
+generated. The script expects `TB_MODULE` (the `<dut>_tb` name), a
+`src_filelist.txt` (RTL) and a `tb_file_list.txt` (defines, when present, then
+the interfaces, the package and the testbench). Subcommands: `init`, `compile`,
+`optimize`, `run`, `all`, `reload-do`, `cov-merge`, `cov-report`, `visualizer`,
+`clean`; `python sim.py all` is init+compile+optimize+run.
 
-Two Makefile defaults are placeholders you must set explicitly (they are not
-substituted by the template):
+Three script constants are placeholders you must set explicitly (only the first
+two are template placeholders):
 
-- `UVM_TEST` defaults to `BaseTest`, which no template produces. **Set it to the
-  actual base test class you generate** (`<Prefix>Test`).
-- `QUESTA_HOME` defaults to a specific install path. **Set it to the QuestaSim
-  install on the target machine.**
+- `TB_MODULE` — the `<dut>_tb` module name.
+- `DEFAULT_TEST` defaults to `BaseTest`, which no template produces. **Set it to
+  the actual base test class you generate** (`<Prefix>Test`); `--test` overrides
+  it per run.
+- `DEFAULT_QUESTA_HOME` defaults to a specific install path. **Set it to the
+  QuestaSim install on the target machine**; `--questa-home` overrides it.
+
+Two behaviours matter when the flow is scripted:
+
+- **The exit code is the verdict.** A run that reports `UVM_ERROR` or
+  `UVM_FATAL` exits non-zero. The scoreboard-check test is the exception: it is
+  *expected* to report errors, so run it as
+  `python sim.py run --test <Prefix>ScbTest --allow-uvm-errors`, which inverts
+  the verdict (no errors then means the scoreboard failed to catch the injected
+  faults). A `--timed` run is reported as partial and never claims a pass.
+- **A vendor simulation library is an option, not an edit.** `--pmi-lib <dir>`
+  (or the `DEFAULT_PMI_LIB` constant) adds `+libext+.v -y <dir>` to the RTL
+  compile, for Lattice PMI or an equivalent library of modules the RTL leaves
+  undefined. Empty by default.
 
 ### Parameters shared by the testbench and the tests
 
@@ -396,9 +412,10 @@ house style you must adapt to. Handle them explicitly when assembling a platform
    sub-directory paths, in include order, and keep the `<Prefix>Sqr` typedef
    after the transaction include - and `testbench` (`<dut>_tb` at `<TB_DIR>/`),
    wiring the DUT ports to each domain's `tb_if.*`.
-6. Emit `Makefile` (no `tcl` do-scripts) and `src_filelist.txt` /
+6. Emit `sim.py` (no `tcl` do-scripts) and `src_filelist.txt` /
    `tb_file_list.txt` in `<SIM_DIR>/` (list paths relative to it; defines
    first when present, then every interface, then the package, then the
-   testbench); set `UVM_TEST` to `<Prefix>Test` and `QUESTA_HOME` to the
-   target QuestaSim install (see Simulation flow).
-7. Verify by compiling: `make all` (see the verification notes in SKILL.md).
+   testbench); set `TB_MODULE`, `DEFAULT_TEST` to `<Prefix>Test` and
+   `DEFAULT_QUESTA_HOME` to the target QuestaSim install (see Simulation flow).
+7. Verify by compiling: `python sim.py all` (see the verification notes in
+   SKILL.md).

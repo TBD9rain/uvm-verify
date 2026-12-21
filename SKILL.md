@@ -7,7 +7,7 @@ description: >-
   or any UVM component - agent, driver, monitor, sequencer, sequence, transaction/
   sequence_item, config, reference model, scoreboard, coverage collector, fault
   injector, env, test, package, or top testbench module - for a DUT, and also when
-  they ask for a QuestaSim UVM Makefile or simulation do-script. Trigger it even if
+  they ask for a QuestaSim UVM simulation script or do-script. Trigger it even if
   the user does not say "skill" or "template": phrases like "write a UVM driver for
   this interface", "set up a testbench for my ALU", "create the UVM env", or
   "scaffold verification for this RTL" should all use it.
@@ -21,7 +21,7 @@ that lives in the `third_party/uvm-snippet` submodule. It works in two modes:
 - **Full platform** - build a complete environment for a DUT (interface, config,
   transaction, sequencer, driver, monitor, agent, reference model, scoreboard,
   fault injector, coverage, env, sequence, test, package, top testbench, plus a
-  QuestaSim Makefile / do-scripts and file lists).
+  QuestaSim simulation script and file lists).
 - **Single component** - generate one component on demand.
 
 Both modes are governed by `references/coding-conventions.md` - the code rules
@@ -50,7 +50,7 @@ alongside building one, and imitate its structure rather than inventing your own
   Use it as the model when a DUT needs more than one domain on the same clock;
   a DUT with several *clocks* gets one interface per clock instead
   (`platform-layout.md` → "Clock-domain partitioning").
-- Its `example/video/sim/` uses the `make` Makefile and file lists that this skill
+- Its `example/video/sim/` uses the `sim.py` script and file lists that this skill
   emits, so it also demonstrates the expected build area.
 
 When the user's request resembles part of this example (a domain, a component, or
@@ -73,7 +73,7 @@ references win.
 third_party/uvm-snippet/ai-skill/templates/
 ├── FORMAT.md        # the template format - read this first, once
 ├── manifest.json    # index of every template (id, triggers, category, placeholders)
-└── {systemverilog,tcl,make}/*.md
+└── {systemverilog,tcl,python}/*.md
 ```
 
 Always start from `manifest.json` to locate templates by `id`, `triggers`, or
@@ -178,12 +178,14 @@ written. Then:
    keep the `<Prefix>Sqr` typedef the template declares after the transaction
    include - and the `testbench` (`<dut>_tb`), wiring the DUT's ports to each
    domain's `tb_if.*` (the template leaves `u_dut()` empty).
-6. **Emit the build flow** into `<SIM_DIR>/`: the `make` Makefile (do **not**
-   emit the `tcl` do-scripts) and `src_filelist.txt` (RTL) + `tb_file_list.txt`
-   (defines, when present → every interface → package → testbench). List paths
-   relative to `<SIM_DIR>/`; set
-   `UVM_TEST` to your base test class (`<Prefix>Test`) and `QUESTA_HOME` to the
-   target QuestaSim install.
+6. **Emit the build flow** into `<SIM_DIR>/`: `sim.py` from the `sim` template
+   (do **not** emit the `tcl` do-scripts) and `src_filelist.txt` (RTL) +
+   `tb_file_list.txt` (defines, when present → every interface → package →
+   testbench). List paths relative to `<SIM_DIR>/`; set `TB_MODULE`,
+   `DEFAULT_TEST` to your base test class (`<Prefix>Test`) and
+   `DEFAULT_QUESTA_HOME` to the target QuestaSim install. Tell the user that the
+   scoreboard-check test needs `--allow-uvm-errors`, since it is expected to
+   report errors.
 7. **Summarize** what was generated and the customization points left as TODOs
    (DUT-specific interface signals, transaction fields and their `do_*` bodies,
    driver `drive_req`, monitor sampling, coverage bins, reference-model
@@ -211,9 +213,12 @@ written. Then:
 
 ## Verification
 
-The generated Makefile targets QuestaSim. When a simulator is available, verify
-by compiling: `make all` (or `make init compile optimize` to stop before run),
-overriding `UVM_TEST=<name>` as needed. Fix any compile errors in the generated
+The generated `sim.py` targets QuestaSim. When a simulator is available, verify
+by compiling: `python sim.py all` (the script takes one subcommand per call, so
+run `init`, then `compile`, then `optimize`, to stop before the run), overriding
+`--test <name>` as needed.
+The script's exit code is the verdict: non-zero when the run reported
+`UVM_ERROR`/`UVM_FATAL`, except under `--allow-uvm-errors`. Fix any compile errors in the generated
 files before handing off. If no simulator is available, at least re-read the
 generated package/testbench to confirm names, include order, and interface
 modport usage are internally consistent.
