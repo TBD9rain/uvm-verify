@@ -1,6 +1,7 @@
-# uvm-skill
+# uvm-verify
 
-A [Claude Code](https://claude.com/claude-code) skill (`uvm-skill`) that automatically scaffolds a **UVM verification platform** (testbench) from a curated, AI-friendly template library.
+An AI agent skill (`uvm-verify`) that automatically scaffolds a **UVM verification platform** (testbench) from a
+curated, AI-friendly template library.
 
 ## What it does
 
@@ -21,7 +22,7 @@ points to it as the example to imitate when building a full platform.
 ## Template source
 
 Templates are derived from the [UltiSnips](https://github.com/SirVer/ultisnips) snippet library
-[`TBD9rain/UVM-Snippet`](https://github.com/TBD9rain/UVM-Snippet), managed here as a git **submodule**
+[`TBD9rain/uvm-snippet`](https://github.com/TBD9rain/uvm-snippet), managed here as a git **submodule**
 under `third_party/uvm-snippet`.
 
 Because UltiSnips is a Vim expansion format that is awkward for an AI agent to read and fill,
@@ -32,12 +33,13 @@ alongside it under `ultisnips/`.
 
 ## Repository layout
 
-```
-uvm-skill/
+```text
+uvm-verify/
 ├── SKILL.md                    # skill entry point
 ├── README.md
 ├── .gitmodules                 # two submodules, both @ branch main
 ├── references/
+│   ├── coding-conventions.md   # code rules for every generated file
 │   └── platform-layout.md      # UVM naming convention + package include order
 └── third_party/
     ├── uvm-snippet/            # submodule (TBD9rain/uvm-snippet) — template library
@@ -65,7 +67,7 @@ uvm-skill/
 This repository uses a submodule, so clone recursively:
 
 ```sh
-git clone --recurse-submodules https://github.com/TBD9rain/uvm-skill.git
+git clone --recurse-submodules https://github.com/TBD9rain/uvm-verify.git
 ```
 
 Or, after a plain clone:
