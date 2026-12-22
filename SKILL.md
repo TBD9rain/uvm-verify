@@ -97,9 +97,27 @@ a default, a choice set, or a derivation rule. To instantiate:
 2. Resolve the two derived markers: `{{PARAM_SUFFIX}}` is `_param` when the
    referenced parameter placeholder is non-empty (parameterized class), otherwise
    empty; `{{PKG_NAME}}` defaults to the package file's base name.
-3. A placeholder given an empty value simply collapses to nothing.
+3. A placeholder given an empty value simply collapses to nothing - except the
+   sites listed under "Sites you must fill", which are never left as they stand.
 
 `FORMAT.md` is the authoritative spec - read it once if anything is unclear.
+
+### Sites you must fill
+
+Some templates are deliberately wrong or blank at a point only the DUT can
+settle, so that a person expanding the snippet has to stop there. The unfilled
+text still compiles, so nothing will remind you. Settle each site from the DUT,
+in both modes, and ask the user when the RTL or the spec does not answer it:
+
+| Template | Site | As shipped | Fill in |
+| :--- | :--- | :--- | :--- |
+| `driver` | `pre_main_phase`, `while(vif.rst_n !== 0)` (plain text, no placeholder) | condition inverted: falls through while reset is still asserted | wait until reset is released, e.g. `while (vif.rst_n !== 1'b1)` for an active-low reset |
+| `monitor` | `{{TAB_18}}` in `@({{TAB_18}} vif.clk)` | empty: triggers on both clock edges | the edge that ends the sample, normally the one chosen for `{{TAB_17}}` |
+| `monitor` | `{{TAB_16}}`, default `vif.valid !== 1'b1` | placeholder signal name | the not-yet-valid condition on the interface's real qualifier |
+
+Before handing off, check every generated driver and monitor against this table
+and state the values you chose. A site left as shipped is a defect, even when
+the smoke stage passes.
 
 ## Mode: single component
 
@@ -205,7 +223,7 @@ one, read `references/platform-reuse.md` as well. Then:
    `DEFAULT_TEST` to your base test class (`<Prefix>Test`) and
    `DEFAULT_QUESTA_HOME` to the target QuestaSim install. Write `regress.txt`
    tagging the smoke test `smoke`, the base test `check,cov` and the
-   scoreboard-check test `check` with `allow-uvm-errors` (format in
+   scoreboard-check test `check` with `allow-uvm-errors=<Prefix>Scb` (format in
    `platform-layout.md` → "Simulation flow").
 7. **Summarize** what was generated and the customization points left as TODOs
    (DUT-specific interface signals, transaction fields and their `do_*` bodies,
@@ -231,9 +249,12 @@ one, read `references/platform-reuse.md` as well. Then:
   drives both the latency check and the expected-FIFO depth (default `0`).
 - The driver's `drive_req` and the monitor's `sample_txn` bodies are reference
   stubs - prepend a "reference only, review manually" comment to each.
-- Keep the non-empty checks in every monitor and scoreboard
-  (`coding-conventions.md` → "Empty runs fail"): without them an idle platform
-  passes with 0 errors.
+- Keep the non-empty checks in every monitor and scoreboard, and the scoreboard's
+  leftover check (`coding-conventions.md` → "Empty runs fail", "Leftover
+  transactions fail"): without them an idle platform, or a DUT that drops its
+  last outputs, passes with 0 errors.
+- The driver's reset wait and the monitor's sample edge ship unusable on purpose;
+  see "Sites you must fill".
 - A UVM timeout is a count of simulator steps (picoseconds under `-t 1ps`);
   give `--uvm-timeout` a unit, e.g. `500us`, never a bare number.
 

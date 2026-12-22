@@ -26,9 +26,15 @@ Options that matter day to day: `--test`, `--seed`, `--debug 0|1|2` (batch, reco
 `--uvm-timeout` and `--allow-uvm-errors`; `python sim.py --help` lists the rest.
 
 - **The exit code is the verdict.**\
-  A finished run that reported `UVM_ERROR` or `UVM_FATAL` exits non-zero. A test that is *expected* to report errors —
-  the scoreboard-check test, which injects faults — runs with `--allow-uvm-errors`, which inverts the verdict: no errors
-  then means the scoreboard missed the injected faults. A `--timed` run is reported as partial and never claims a pass.
+  A run passes only if `vsim` exits with code 0, the log contains the UVM report summary, no `** Error` or `** Fatal`
+  line came from outside UVM (`$error`, `$fatal`, a failed assertion, a design that did not load), and no `UVM_ERROR` or
+  `UVM_FATAL` was reported. The verdict line names the condition that failed. A `--timed` run is reported as partial and
+  never claims a pass.
+- **A test that expects errors names where they come from.**\
+  The scoreboard-check test, which injects faults, runs with `--allow-uvm-errors <ID>[,<ID>…]`, listing the report IDs
+  of the scoreboards under test (the class name, in the templates). It passes only if at least one `UVM_ERROR` was
+  reported and every one carries a listed ID. No errors means the scoreboard missed the injected faults; an error from
+  another ID, a `no transaction …` error, a `UVM_FATAL` or a simulator error still fails the run.
 - **A vendor simulation library is an option, not an edit.**\
   `--pmi-lib <dir>` (or the `DEFAULT_PMI_LIB` constant) adds `+libext+.v -y <dir>` to the RTL compile, for Lattice PMI
   or an equivalent library of modules the RTL leaves undefined. It is empty by default.
@@ -53,8 +59,8 @@ measures stimulus into a design nobody has shown to be right.
   `INVTST` because the test package was never elaborated.
 - **check**\
   Judges the DUT. Every scoreboard compares through the transaction; each one also fails a run in which it compared
-  nothing. Run the base test, the directed tests and the scoreboard-check test over several random seeds; the last one
-  confirms that the checkers can fail at all.
+  nothing, or which ended with transactions left unchecked. Run the base test, the directed tests and the
+  scoreboard-check test over several random seeds; the last one confirms that the checkers can fail at all.
 - **cov**\
   Measures the stimulus. The tests tagged `cov` run again with coverage on — code coverage from `+cover=bcefst` and the
   covergroups in each `Cov` component — and only the runs that passed are merged. Tests run with `--allow-uvm-errors`
@@ -88,7 +94,7 @@ The rule follows the tests, not the subcommand: running a check- or cov-tagged t
 # test              stages        options
 <Prefix>SmokeTest   smoke
 <Prefix>Test        check,cov
-<Prefix>ScbTest     check         allow-uvm-errors
+<Prefix>ScbTest     check         allow-uvm-errors=<Prefix>Scb
 ```
 
 ```bash
@@ -136,6 +142,9 @@ then runs each tagged test once per seed:
 - **A run with 0 errors is not a pass until something happened.**\
   An idle platform reports no errors. The non-empty checks in the monitors and scoreboards are what turn that into a
   failure; do not remove them to make a test "pass".
+- **Do not call `$stop` or `$finish` from a test.**\
+  UVM prints its report summary after `final_phase` and then finishes by itself. A test that stops earlier, for example
+  in `final_phase`, leaves no summary, and the run fails as one that did not reach its end.
 - **A batch run must have no console input.**\
   A test that calls `$stop` leaves a batch `vsim` waiting at its prompt. `sim.py` starts batch runs with no standard
   input, so `vsim` reads end-of-input there and exits; a hand-written wrapper that inherits a console will hang.

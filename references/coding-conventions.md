@@ -63,6 +63,11 @@ The transaction class implements, at minimum, `do_copy`, `do_compare`,
   count and `show_max` stay meaningful. For a large array, compare the size and
   then pass only the differing elements — looping the whole array through the
   comparer is correct but unusably slow.
+- The `transaction__reload-do-compare-function` template compares with `===`
+  instead, which is shorter to type by hand. Its verdict is correct, since
+  `compare()` also checks the value `do_compare` returns, but it does not say
+  which field differed. Generated code uses the comparer; do not report the
+  `===` form in a hand-written transaction as a defect.
 - `convert2string` is the single source of the object's text form; `do_print`
   reuses it instead of repeating the field list.
 - Field automation and `do_*` are mutually exclusive. The
@@ -101,6 +106,25 @@ The `monitor` and `scoreboard` templates carry both checks; keep them in every
 hand-written component of either kind, and never remove one to make a test pass.
 The smoke stage relies on the monitors' check alone, since its scoreboards are
 off (see `simulation-flow.md`).
+
+## Leftover transactions fail
+
+A scoreboard driven by the observed output never notices an output that does not
+come. In `check_phase`, after the non-empty check, it drains `imon_getp` and
+`mdl_getp` and raises one `` `uvm_error `` with both counts if anything is left.
+
+- **Both ports are drained.** `scb_exp_fifo` is bounded by `ref_latency`, so the
+  model may still hold expected transactions back; the stimulus FIFO is
+  unbounded and gives the exact number of missing outputs.
+- **The drain time must exceed the DUT latency.** The base test waits 1000 ns
+  after the last sequence; a transaction still inside the DUT when it ends is
+  reported as missing. Raise `set_drain_time` for a slower DUT, and never lower
+  the error to a warning.
+- **A free-running reference model is the exception.** One that produces expected
+  data without consuming stimulus always has some waiting, so its scoreboard
+  leaves the check out and says so in a comment.
+
+The `scoreboard` template carries the check.
 
 ## Sequencer: type specialization by default
 

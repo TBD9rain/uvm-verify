@@ -280,7 +280,7 @@ placeholders):
 # test              stages        options
 <Prefix>SmokeTest   smoke
 <Prefix>Test        check,cov
-<Prefix>ScbTest     check         allow-uvm-errors
+<Prefix>ScbTest     check         allow-uvm-errors=<Prefix>Scb
 ```
 
 How the script is run, how a run is judged, and the smoke / check / cov stages
@@ -305,15 +305,21 @@ house style you must adapt to. Handle them explicitly when assembling a platform
 - **Monitor payload capture is manual.** The stock `monitor` records only
   `timestamp`; there is no placeholder marking where to sample the transaction
   payload. Add the field sampling, and point the `valid`-qualifier placeholder at
-  the interface's real `*_vld` signal and the sample edge at `vif.clk`.
+  the interface's real `*_vld` signal.
+- **The driver's reset wait and the monitor's sample edge must be filled in.**
+  Both are left unusable on purpose and still compile; `SKILL.md` → "Sites you
+  must fill" lists them and what belongs there.
 - **`drive_req` and `sample_txn` are reference stubs.** Prepend a reminder
   comment to each generated body - e.g.
   `//  Reference only - review and adapt to the real protocol manually.` - and
   leave the logic for the user to verify.
-- **`ref_latency` is overloaded.** In `Config` it is both the expected DUT
-  latency (checked in the scoreboard's `latency_check`) and the depth of
-  `scb_exp_fifo`. The default `0` means an unbounded FIFO and a zero-latency
-  expectation - set it to the DUT's real latency.
+- **`ref_latency` also sizes `scb_exp_fifo`, by design.** In `Config` it is the
+  expected DUT latency (checked in the scoreboard's `latency_check`), and the
+  FIFO only holds expected transactions still waiting for their DUT output: at
+  one transaction per clock at most, that is about as many as the latency has
+  clocks. A full FIFO only makes the model wait; nothing is lost. The default
+  `0` means an unbounded FIFO and a zero-latency expectation - set it to the
+  DUT's real latency.
 - **The stock `transaction` keeps a `` `uvm_field_* `` registry.** Replace it
   with the `transaction__reload-*` helpers, never keep both
   (`coding-conventions.md` → "Transactions: `do_*` methods, not field
