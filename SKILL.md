@@ -162,7 +162,8 @@ written. Then:
    setting the `Config` member defaults (e.g. `scb_en = 1`) - the test/testbench
    do not. When the scoreboard is enabled, also emit a scoreboard-check test
    (`<Prefix>ScbTest`) from `test__uvm-test-to-verify-scoreboard`, extending the
-   base test. While filling them, apply
+   base test. Always emit a smoke test (`<Prefix>SmokeTest`) from
+   `test__uvm-smoke-test` too. While filling them, apply
    `references/coding-conventions.md`:
    - the **transaction** gets `do_copy`/`do_compare`/`convert2string`/`do_print`
      from the `transaction__reload-*` templates, and its `` `uvm_field_* ``
@@ -200,9 +201,10 @@ written. Then:
    `tb_file_list.txt` (defines, when present → every interface → package →
    testbench). List paths relative to `<SIM_DIR>/`; set `TB_MODULE`,
    `DEFAULT_TEST` to your base test class (`<Prefix>Test`) and
-   `DEFAULT_QUESTA_HOME` to the target QuestaSim install. Tell the user that the
-   scoreboard-check test needs `--allow-uvm-errors`, since it is expected to
-   report errors.
+   `DEFAULT_QUESTA_HOME` to the target QuestaSim install. Write `regress.txt`
+   tagging the smoke test `smoke`, the base test `check,cov` and the
+   scoreboard-check test `check` with `allow-uvm-errors` (format in
+   `platform-layout.md` → "Simulation flow").
 7. **Summarize** what was generated and the customization points left as TODOs
    (DUT-specific interface signals, transaction fields and their `do_*` bodies,
    driver `drive_req`, monitor sampling, coverage bins, reference-model
@@ -227,15 +229,33 @@ written. Then:
   drives both the latency check and the expected-FIFO depth (default `0`).
 - The driver's `drive_req` and the monitor's `sample_txn` bodies are reference
   stubs - prepend a "reference only, review manually" comment to each.
+- Keep the non-empty checks in every monitor and scoreboard
+  (`coding-conventions.md` → "Empty runs fail"): without them an idle platform
+  passes with 0 errors.
+- A UVM timeout is a count of simulator steps (picoseconds under `-t 1ps`);
+  give `--uvm-timeout` a unit, e.g. `500us`, never a bare number.
 
 ## Verification
 
-The generated `sim.py` targets QuestaSim. When a simulator is available, verify
-by compiling: `python sim.py all` (the script takes one subcommand per call, so
-run `init`, then `compile`, then `optimize`, to stop before the run), overriding
-`--test <name>` as needed.
-The script's exit code is the verdict: non-zero when the run reported
-`UVM_ERROR`/`UVM_FATAL`, except under `--allow-uvm-errors`. Fix any compile errors in the generated
-files before handing off. If no simulator is available, at least re-read the
-generated package/testbench to confirm names, include order, and interface
-modport usage are internally consistent.
+Run the generated platform through the stages in
+`references/simulation-flow.md`, each gated on the one before. Each stage has
+its own rule for who may start it (`simulation-flow.md` → "Who may start each
+stage"):
+
+1. `python sim.py regress --stage smoke` — **run it yourself.** The platform
+   builds, and traffic reaches every monitor.
+2. `python sim.py regress --stage check --seeds <n>` — **only after smoke
+   passes and the user has given permission**; ask, naming `<n>`. The DUT
+   matches the reference model over random seeds, and the scoreboard-check
+   test shows the checkers can fail.
+3. `python sim.py regress --stage cov --seeds <n>` — **only when the user
+   asks for coverage**; never start it, or offer it, on your own. Coverage
+   from the passing runs, merged into an HTML report.
+
+Before handing off, smoke must pass; fix any compile errors or failures in the
+generated files first. Then ask for permission to run check. If it is granted,
+fix what it finds, and report failing seeds with the replay command from
+`simulation-flow.md`; if it is not, hand off with check marked as not yet run.
+If no simulator is available, at least re-read the generated package/testbench
+to confirm names, include order, and interface modport usage are internally
+consistent.

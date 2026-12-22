@@ -83,6 +83,25 @@ Report on the aggregate result, and print the stimulus, expected and observed
 transactions (via `convert2string` / `print`) when it fails or when the
 verbosity is `UVM_DEBUG`.
 
+## Empty runs fail
+
+A run in which nothing happened reports no errors, so "0 errors" alone proves
+nothing. Every component that observes or checks traffic must turn an empty run
+into a failure:
+
+- **Monitors** count the transactions they write to `ap` and, in `check_phase`,
+  raise `` `uvm_error `` with `no transaction observed during the test.` when the
+  count is zero.
+- **Scoreboards** count the comparisons `value_check` makes and, in
+  `check_phase`, raise `` `uvm_error `` with `no transaction compared during the
+  test.` when the count is zero — traffic seen by the monitors but never
+  compared means the checking path is broken.
+
+The `monitor` and `scoreboard` templates carry both checks; keep them in every
+hand-written component of either kind, and never remove one to make a test pass.
+The smoke stage relies on the monitors' check alone, since its scoreboards are
+off (see `simulation-flow.md`).
+
 ## Sequencer: type specialization by default
 
 A sequencer that only carries a transaction type is a typedef, not a class:

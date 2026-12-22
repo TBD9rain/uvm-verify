@@ -354,7 +354,7 @@ get their **own file** (`<Prefix>InTxn.sv`, `<Prefix>OutTxn.sv`,
 `<Prefix>InMon.sv`, `<Prefix>OutMon.sv`, `<Prefix>InAgt.sv`, `<Prefix>OutAgt.sv`)
 with its own `` `include `` line.
 
-### Tests (base + scoreboard check)
+### Tests (base, scoreboard check, smoke)
 
 The `test__uvm-test` template is the **base test** (`<Prefix>Test`) - it builds
 the env, distributes `cfg`, and runs the sequence. When the scoreboard is
@@ -364,6 +364,12 @@ sets `cfg.fault_inject_en = 1` in `build_phase`, and inverts the pass/fail logic
 so that injecting faults is expected to raise scoreboard errors (0 errors = the
 scoreboard failed to catch them). This confirms the scoreboard actually detects
 mismatches, so the fault injector must be functional for that test.
+
+Always emit a **smoke test** (`<Prefix>SmokeTest`, its own file) from
+`test__uvm-smoke-test` as well: it extends the base test and turns the
+scoreboards, coverage and fault injection off, for the bring-up stage in
+`simulation-flow.md`. Nothing else in it is needed — the monitors' non-empty
+checks are what make its pass mean something.
 
 ### Grouping tests and sequences by verification function
 
@@ -408,7 +414,9 @@ Single clock domain, few tests — the flat form:
 <SIM_DIR>/                         # also the working directory for sim.py
 ├── src_filelist.txt               # RTL sources
 ├── tb_file_list.txt               # defines -> interfaces -> package -> testbench
+├── regress.txt                    # tests tagged smoke / check / cov
 └── sim.py                         # no Makefile and no tcl do-scripts
+                                   # (runs create logs/ and cov/ here)
 ```
 
 Several clock domains and/or three or more tests — per-domain component sets and
@@ -518,11 +526,9 @@ generated `Config` class** (e.g. `scb_en = 1`, `cov_en = 1`, `fault_inject_en = 
 Emit **only** the `sim` (Python) flow into `<SIM_DIR>/` as `sim.py`; it is
 self-contained (it embeds its own run/`do` logic and writes `reload.do` itself).
 The `tcl/*` do-scripts in the library are optional alternatives and are **not**
-generated. The script expects `TB_MODULE` (the `<dut>_tb` name), a
-`src_filelist.txt` (RTL) and a `tb_file_list.txt` (defines, when present, then
-the interfaces, the package and the testbench). Subcommands: `init`, `compile`,
-`optimize`, `run`, `all`, `reload-do`, `cov-merge`, `cov-report`, `visualizer`,
-`clean`; `python sim.py all` is init+compile+optimize+run.
+generated. Next to it go `src_filelist.txt` (RTL), `tb_file_list.txt` (defines,
+when present, then the interfaces, the package and the testbench) and
+`regress.txt`, the test list for the regression stages.
 
 Three script constants are placeholders you must set explicitly (only the first
 two are template placeholders):
@@ -534,18 +540,19 @@ two are template placeholders):
 - `DEFAULT_QUESTA_HOME` defaults to a specific install path. **Set it to the
   QuestaSim install on the target machine**; `--questa-home` overrides it.
 
-Two behaviours matter when the flow is scripted:
+`regress.txt` tags the generated tests with the stages they run in — the smoke
+test `smoke`, the base test `check,cov`, the scoreboard-check test `check` with
+`allow-uvm-errors`:
 
-- **The exit code is the verdict.** A run that reports `UVM_ERROR` or
-  `UVM_FATAL` exits non-zero. The scoreboard-check test is the exception: it is
-  *expected* to report errors, so run it as
-  `python sim.py run --test <Prefix>ScbTest --allow-uvm-errors`, which inverts
-  the verdict (no errors then means the scoreboard failed to catch the injected
-  faults). A `--timed` run is reported as partial and never claims a pass.
-- **A vendor simulation library is an option, not an edit.** `--pmi-lib <dir>`
-  (or the `DEFAULT_PMI_LIB` constant) adds `+libext+.v -y <dir>` to the RTL
-  compile, for Lattice PMI or an equivalent library of modules the RTL leaves
-  undefined. Empty by default.
+```text
+# test              stages        options
+<Prefix>SmokeTest   smoke
+<Prefix>Test        check,cov
+<Prefix>ScbTest     check         allow-uvm-errors
+```
+
+How the script is run, how a run is judged, and the smoke / check / cov stages
+are in `simulation-flow.md`.
 
 ### Parameters shared by the testbench and the tests
 
@@ -637,7 +644,9 @@ house style you must adapt to. Handle them explicitly when assembling a platform
 4. Fill the class templates in include order into `<TB_DIR>/class/` (4-space
    indent, one directory per clock domain, tests/sequences grouped once there
    are three or more), keeping type/instance names consistent; resolve
-   `{{PARAM_SUFFIX}}` from whether the class is parameterized. The transaction
+   `{{PARAM_SUFFIX}}` from whether the class is parameterized. Emit the smoke
+   test next to the base test (and the scoreboard-check test, when the
+   scoreboard is enabled). The transaction
    gets `do_*` methods and no field registry; the sequencer is a typedef, not a
    file. For a directed platform, build both
    agents from the one `agent` template (active `iagt`; monitor-only `oagt` with
@@ -658,7 +667,9 @@ house style you must adapt to. Handle them explicitly when assembling a platform
    first when present, then every interface, then the package, then the
    testbench); set `TB_MODULE`, `DEFAULT_TEST` to `<Prefix>Test` and
    `DEFAULT_QUESTA_HOME` to the target QuestaSim install (see Simulation flow).
-   A reusable unit also gets one file list per package, and an upper platform
+   Write `regress.txt` tagging the smoke, base and scoreboard-check tests. A
+   reusable unit also gets one file list per package, and an upper platform
    nests them with `-f` instead of repeating their paths.
-7. Verify by compiling: `python sim.py all` (see the verification notes in
-   SKILL.md).
+7. Verify by running the stages in `simulation-flow.md`: run
+   `regress --stage smoke` yourself, then ask the user before
+   `regress --stage check`; `cov` only on the user's request.
