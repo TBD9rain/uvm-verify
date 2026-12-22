@@ -1,179 +1,103 @@
 # UVM code conventions
 
-Rules every file this skill writes must follow — the templates already comply
-where they can, but the driver body, the monitor sampling, the reference model,
-the coverage bins and every hand-written line around a template do not come
-from the library, so the rules are stated here rather than assumed.
+Rules for every line of SystemVerilog this skill writes, hand-written bodies included: `drive_req`, `sample_txn`,
+`ref_proc`, the coverage bins and any assertion do not come from the library. Where a template's stock text contradicts
+a rule, the rule wins and the filled template is adapted. File set, naming of files and wiring are in
+`platform-layout.md`.
 
-`platform-layout.md` covers *structure* (file set, output layout, clock-domain
-partitioning, wiring). This file covers *code*. When a template's stock text
-contradicts a rule below, the rule wins and the filled template is adapted.
+## Handle names
 
-## Naming
+- The prefix `i` / `o` follows the DUT port direction, never the component's own: `iagt` / `imon` sit on the DUT
+  inputs, `oagt` / `omon` on its outputs. The TLM ports `imon_getp` / `omon_getp` read the same way.
+- There is no underscore after the prefix: `iagt`, not `i_agt`.
+- These handles take no clock-domain prefix. The domain is in the class names and directories.
 
-- **Direction prefix `i` / `o` is relative to the DUT port direction**, never to
-  the component's own port direction: `iagt` / `imon` sit on the DUT inputs,
-  `oagt` / `omon` on the DUT outputs. The same reading applies to the TLM port
-  names `imon_getp` / `omon_getp` — an input-side monitor feeds them.
-- **No underscore after the prefix**: the env handles are `iagt` and `oagt`,
-  spelled like `imon` / `omon`. (`i_agt` / `o_agt` was the old spelling; the
-  templates no longer use it.)
-- **No domain prefix on these handles**, even for a multi-clock-domain platform.
-  Each handle lives inside one env subtree, so there is nothing to disambiguate;
-  the domain appears in the *component class names and directories* instead
-  (see `platform-layout.md` → "Clock-domain partitioning").
+## Member access
 
-## Member access: public by default
-
-Declare class members public. Do **not** add `protected` or `local`.
-
-This is a default, not a ban: members inherited from a UVM base class keep
-whatever access that class gave them. It is also a prerequisite for the
-transaction rule below — `do_copy` and `do_compare` reach into the peer object's
-fields after `$cast`, which public members make straightforward.
+Declare class members public; do not add `protected` or `local`. Members inherited from a UVM base class keep the access
+that class gave them. `do_copy` and `do_compare` rely on this to reach the peer object's fields.
 
 ## 4-state comparison
 
-- Compare 4-state values (`logic`, `reg`, `wire`, and any packed type built from
-  them) with `===` / `!==`. With `==`, an X or Z on either side yields X, which
-  an `if` then treats as false — a mismatch silently reads as "equal enough".
-- Keep `==` / `!=` for 2-state types (`int`, `bit`, `byte`, `shortint`), for
-  enums (`uvm_active_passive_enum`, verbosity levels) and for counts. Using
-  `===` there is noise.
+- Compare 4-state values (`logic`, `reg`, `wire` and packed types built from them) with `===` / `!==`. With `==`, an X
+  or Z yields X, which an `if` treats as false, so a mismatch goes unnoticed.
+- Keep `==` / `!=` for 2-state types (`int`, `bit`, `byte`, `shortint`), enums and counts.
 - Detect unknowns with `$isunknown(expr)`, not by comparing against `'x`.
-
-This applies with full force to the hand-written bodies: the driver's
-`drive_req`, the monitor's `sample_txn` valid qualifier and payload capture, the
-reference model's `ref_proc`, and any assertion added to the interface.
 
 ## Transactions: `do_*` methods, not field automation
 
-The transaction class implements, at minimum, `do_copy`, `do_compare`,
-`convert2string` and `do_print`, and **does not** register its fields with the
-`` `uvm_field_* `` macros. Fill them from the `transaction__reload-do-copy-function`,
-`transaction__reload-do-compare-function`,
-`transaction__reload-convert2string-function` and
-`transaction__reload-do-print-function` templates.
+A transaction implements at least `do_copy`, `do_compare`, `convert2string` and `do_print`, from the four
+`transaction__reload-*` templates. Delete the `` `uvm_field_* `` registry of the stock `transaction__uvm-transaction`
+body: keeping both implements copy, compare and print twice. The registry snippets remain available for a one-off
+object.
 
-- `do_compare` returns `bit`, and that bit is the aggregate of the comparer's
-  own miscompare count — in UVM 1.2, `return (comparer.result == 0);` (the class
-  exposes `result` as a variable; there is no `get_result()`). It must not
-  return `1` unconditionally.
-- Hand every mismatch to the comparer (`comparer.compare_field_int(...)`) so its
-  count and `show_max` stay meaningful. For a large array, compare the size and
-  then pass only the differing elements — looping the whole array through the
-  comparer is correct but unusably slow.
-- The `transaction__reload-do-compare-function` template compares with `===`
-  instead, which is shorter to type by hand. Its verdict is correct, since
-  `compare()` also checks the value `do_compare` returns, but it does not say
-  which field differed. Generated code uses the comparer; do not report the
-  `===` form in a hand-written transaction as a defect.
-- `convert2string` is the single source of the object's text form; `do_print`
-  reuses it instead of repeating the field list.
-- Field automation and `do_*` are mutually exclusive. The
-  `` `uvm_field_* `` registries (`transaction__uvm-transaction`'s stock body and
-  the `basic__*-field-automation-registry` snippets) remain in the library and
-  stay available for a one-off object, but a generated transaction uses the
-  `do_*` form; adding both double-implements copy/compare/print.
+- `do_compare` returns the aggregate of the comparer's miscompare count, in UVM 1.2 `return (comparer.result == 0);`
+  (`result` is a variable; there is no `get_result()`). It never returns `1` unconditionally.
+- Hand every mismatch to the comparer (`comparer.compare_field_int(...)`), so that the report names the field. For a
+  large array, compare the size, then pass only the differing elements; passing all of them is unusably slow.
+- The `do_compare` template compares with `===` instead, which is shorter to type by hand. Its verdict is correct, but
+  it does not say which field differed. Generated code uses the comparer; do not report the `===` form in a hand-written
+  transaction as a defect.
+- `convert2string` is the single source of the text form, and `do_print` reuses it.
 
 ## Scoreboard: compare through the transaction
 
-The scoreboard checks values by calling the transaction's comparison method —
-`exp_txn.compare(obs_txn)` — and never by comparing fields one at a time. The
-comparison method *is* `do_compare` from the rule above, so the two are one
-mechanism: a field-by-field check hand-added to a generated scoreboard bypasses
-`do_compare` and is a defect, not an optimization.
+The scoreboard checks values with `exp_txn.compare(obs_txn)`, never field by field: a hand-added field check bypasses
+`do_compare` and is a defect. On a mismatch, or at `UVM_DEBUG`, print the stimulus, expected and observed transactions.
 
-Report on the aggregate result, and print the stimulus, expected and observed
-transactions (via `convert2string` / `print`) when it fails or when the
-verbosity is `UVM_DEBUG`.
+## Empty and incomplete runs fail
 
-## Empty runs fail
+A run in which nothing happened, or in which the DUT dropped its last outputs, reports no errors by itself. The
+`monitor` and `scoreboard` templates turn both into a `` `uvm_error `` in `check_phase`. Keep these checks in
+hand-written components too, and never remove one or lower it to a warning to make a test pass:
 
-A run in which nothing happened reports no errors, so "0 errors" alone proves
-nothing. Every component that observes or checks traffic must turn an empty run
-into a failure:
+- **Monitor**: `no transaction observed during the test.` when it wrote nothing to `ap`.
+- **Scoreboard, empty.**\
+  `no transaction compared during the test.` when `value_check` never ran. `sim.py` recognizes these two texts, so keep
+  the wording.
+- **Scoreboard, leftover.**\
+  `DUT output missing: …` when anything is left in `imon_getp` or `mdl_getp`. Drain both: the expected FIFO is bounded,
+  so only the stimulus FIFO gives the exact number of missing outputs.
 
-- **Monitors** count the transactions they write to `ap` and, in `check_phase`,
-  raise `` `uvm_error `` with `no transaction observed during the test.` when the
-  count is zero.
-- **Scoreboards** count the comparisons `value_check` makes and, in
-  `check_phase`, raise `` `uvm_error `` with `no transaction compared during the
-  test.` when the count is zero — traffic seen by the monitors but never
-  compared means the checking path is broken.
+Two cases need care with the leftover check:
 
-The `monitor` and `scoreboard` templates carry both checks; keep them in every
-hand-written component of either kind, and never remove one to make a test pass.
-The smoke stage relies on the monitors' check alone, since its scoreboards are
-off (see `simulation-flow.md`).
+- The base test waits 1000 ns after the last sequence. A transaction still inside a slower DUT is reported as missing,
+  so raise `set_drain_time` above the DUT latency.
+- A free-running reference model, which produces expected data without consuming stimulus, always has some waiting. Its
+  scoreboard leaves the check out and says so in a comment.
 
-## Leftover transactions fail
+## Sequencer
 
-A scoreboard driven by the observed output never notices an output that does not
-come. In `check_phase`, after the non-empty check, it drains `imon_getp` and
-`mdl_getp` and raises one `` `uvm_error `` with both counts if anything is left.
-
-- **Both ports are drained.** `scb_exp_fifo` is bounded by `ref_latency`, so the
-  model may still hold expected transactions back; the stimulus FIFO is
-  unbounded and gives the exact number of missing outputs.
-- **The drain time must exceed the DUT latency.** The base test waits 1000 ns
-  after the last sequence; a transaction still inside the DUT when it ends is
-  reported as missing. Raise `set_drain_time` for a slower DUT, and never lower
-  the error to a warning.
-- **A free-running reference model is the exception.** One that produces expected
-  data without consuming stimulus always has some waiting, so its scoreboard
-  leaves the check out and says so in a comment.
-
-The `scoreboard` template carries the check.
-
-## Sequencer: type specialization by default
-
-A sequencer that only carries a transaction type is a typedef, not a class:
+A sequencer that only carries a transaction type is a typedef, not a class, and has no file
+(`sequencer__uvm-sequencer-type-specialization`). Declare it in the package, or in the agent package of a split block:
 
 ```systemverilog
 typedef uvm_sequencer #(.REQ (<Prefix>Txn)) <Prefix>Sqr;
 ```
 
-Take it from `sequencer__uvm-sequencer-type-specialization` and declare it in the
-package — the agent package, for a split block (see `platform-reuse.md`) — so no
-`<Prefix>Sqr.sv` file exists.
-
-**A parameterized class set cannot put it at package scope** — a typedef takes no
-parameters of its own. Declare it instead inside the parameterized class that
-needs it, next to the transaction typedef it depends on:
+A typedef takes no parameters of its own, so for a parameterized class set declare it inside the agent instead, and
+build it with `SQR::type_id::create`:
 
 ```systemverilog
 typedef <Prefix>Txn #(DATA_WIDTH) TXN;
 typedef uvm_sequencer #(.REQ (TXN)) SQR;
 ```
 
-The agent then declares `SQR sqr;` and builds it with `SQR::type_id::create`.
-
-A sequence that only needed `p_sequencer` as a `uvm_config_db` context does not
-need the handle typed at all: use `m_sequencer` and drop
-`` `uvm_declare_p_sequencer ``.
-
-Use `sequencer__uvm-sequencer-extended-class` — a real class in its own file —
-only when the sequencer must carry something: a virtual sequencer holding
-sub-sequencer handles, or a member a sequence genuinely reaches through
-`p_sequencer`. `sequencer__uvm-virtual-sequencer` is always the extended form.
+Use a real class in its own file only when the sequencer must carry something: a virtual sequencer
+(`sequencer__uvm-virtual-sequencer`), or a member that a sequence reaches through `p_sequencer`
+(`sequencer__uvm-sequencer-extended-class`). A sequence that needs `p_sequencer` only as a `uvm_config_db` context uses
+`m_sequencer` and drops `` `uvm_declare_p_sequencer ``.
 
 ## Parameters shared by the testbench and the tests
 
-The testbench is module scope and the tests are class scope, so a value both
-need has to come from one place:
+A value that both the testbench (module scope) and the classes need is declared once, never as two literals:
 
-- **Default to the package.** Declare it as a `parameter` or `typedef` in
-  `<dut>_tb_pkg` (in the agent package, for a split block); the testbench gets it
-  by importing that package, the classes by being inside or importing it. In a
-  block that is reused, prefix the name with the block (`platform-reuse.md` →
-  "Constraints that reuse adds").
-- **A macro only when the package cannot serve.** That is the narrow case of a
-  value needed *before* or *outside* the package — a port width in the
-  testbench's own wire declarations, or an interface parameter. Put those, and
-  only those, in `<dut>_tb_defines.svh`: an `` `ifndef ``-guarded file at
-  `<TB_DIR>/` root, listed **first** in `tb_file_list.txt`. There is no template
-  for it; write the guard, one `` `define `` per value, and `` `endif `` naming
-  the guard.
-- **Do not duplicate a literal** between the testbench and a class. If the same
-  number appears in both, one of the two forms above is missing.
+- **By default in the package**\
+  A `parameter` or `typedef` in `<dut>_tb_pkg`, or in the agent package of a split block, where the name also carries
+  the block prefix (`platform-reuse.md` → "Constraints that reuse adds"). The testbench imports it and uses it for its
+  own declarations and to set the interface parameters: `<dut>_if #(.WIDTH (WIDTH)) tb_if (…)`. The interface file is
+  compiled before the package and cannot import it, so it takes such values as parameters.
+- **As a macro only for the preprocessor**\
+  That is a value `` `ifdef `` or another directive needs. Put it in `<dut>_tb_defines.svh` at the `<TB_DIR>/` root,
+  listed first in `tb_file_list.txt`. There is no template: write an `` `ifndef `` guard, one `` `define `` per value,
+  and `` `endif `` naming the guard.
