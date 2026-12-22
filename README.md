@@ -40,7 +40,8 @@ uvm-verify/
 ├── .gitmodules                 # two submodules, both @ branch main
 ├── references/
 │   ├── coding-conventions.md   # code rules for every generated file
-│   ├── platform-layout.md      # UVM naming convention + package include order
+│   ├── platform-layout.md      # file set, naming, output layout, wiring, assembly checklist
+│   ├── platform-reuse.md       # reusing a verified block: package split, file lists, bind
 │   └── simulation-flow.md      # running and judging: smoke, check, cov stages
 └── third_party/
     ├── uvm-snippet/            # submodule (TBD9rain/uvm-snippet) — template library

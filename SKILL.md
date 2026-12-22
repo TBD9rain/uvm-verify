@@ -120,13 +120,15 @@ Read `references/platform-layout.md` and `references/coding-conventions.md`
 first - the former defines the file set, include order, clock-domain
 partitioning, naming convention, the interface the classes assume, and how
 components wire together; the latter defines how the code inside them must be
-written. Then:
+written. When a verified block is reused, by this platform or by a higher-level
+one, read `references/platform-reuse.md` as well. Then:
 
 1. **Gather inputs**: whether this platform reuses a verified sub-block's agent
    or whole env (if so, `import` its package — never `` `include `` its files;
-   see `platform-layout.md` → "Package split" — and reach the sub-block's
+   see `platform-reuse.md` → "Package split" — and reach the sub-block's
    internal signals with `bind`, through an interface whose signals are all
-   `input` ports — see "Observing a sub-block with `bind`"); whether a
+   `input` ports — see `platform-reuse.md` → "Observing a sub-block with
+   `bind`"); whether a
    higher-level platform will reuse this block (only then is its package split
    in three); DUT module name and
    port list; **the clock domains, and which ports belong to each**; clock and

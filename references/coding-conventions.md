@@ -111,7 +111,7 @@ typedef uvm_sequencer #(.REQ (<Prefix>Txn)) <Prefix>Sqr;
 ```
 
 Take it from `sequencer__uvm-sequencer-type-specialization` and declare it in the
-package — the agent package, for a split block (see `platform-layout.md`) — so no
+package — the agent package, for a split block (see `platform-reuse.md`) — so no
 `<Prefix>Sqr.sv` file exists.
 
 **A parameterized class set cannot put it at package scope** — a typedef takes no
@@ -133,3 +133,23 @@ Use `sequencer__uvm-sequencer-extended-class` — a real class in its own file �
 only when the sequencer must carry something: a virtual sequencer holding
 sub-sequencer handles, or a member a sequence genuinely reaches through
 `p_sequencer`. `sequencer__uvm-virtual-sequencer` is always the extended form.
+
+## Parameters shared by the testbench and the tests
+
+The testbench is module scope and the tests are class scope, so a value both
+need has to come from one place:
+
+- **Default to the package.** Declare it as a `parameter` or `typedef` in
+  `<dut>_tb_pkg` (in the agent package, for a split block); the testbench gets it
+  by importing that package, the classes by being inside or importing it. In a
+  block that is reused, prefix the name with the block (`platform-reuse.md` →
+  "Constraints that reuse adds").
+- **A macro only when the package cannot serve.** That is the narrow case of a
+  value needed *before* or *outside* the package — a port width in the
+  testbench's own wire declarations, or an interface parameter. Put those, and
+  only those, in `<dut>_tb_defines.svh`: an `` `ifndef ``-guarded file at
+  `<TB_DIR>/` root, listed **first** in `tb_file_list.txt`. There is no template
+  for it; write the guard, one `` `define `` per value, and `` `endif `` naming
+  the guard.
+- **Do not duplicate a literal** between the testbench and a class. If the same
+  number appears in both, one of the two forms above is missing.
